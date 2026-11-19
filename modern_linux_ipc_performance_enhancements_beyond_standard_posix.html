@@ -1,0 +1,1627 @@
+<!DOCTYPE html>
+<html lang="en" class="dark scroll-smooth">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Modern Linux IPC Performance Enhancements: Beyond Standard POSIX</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['"Inter"', 'system-ui', '-apple-system', 'sans-serif'],
+            mono: ['"JetBrains Mono"', 'monospace'],
+          },
+          colors: {
+            obsidian: '#0b0f19',
+            surface: '#111827',
+            elevated: '#1e293b',
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    /* Custom scrollbar and systems manual refinements */
+    ::-webkit-scrollbar {
+      width: 8px;
+      height: 8px;
+    }
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: rgba(148, 163, 184, 0.3);
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: rgba(148, 163, 184, 0.5);
+    }
+    code:not(pre code) {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.85em;
+      padding: 0.14rem 0.38rem;
+      border-radius: 0.375rem;
+    }
+    @keyframes dashFlow {
+      to {
+        stroke-dashoffset: -24;
+      }
+    }
+    .animate-flow {
+      stroke-dasharray: 6 6;
+      animation: dashFlow 0.85s linear infinite;
+    }
+    .nav-link.active {
+      border-left-color: #38bdf8;
+      color: #0284c7;
+      background-color: rgba(56, 189, 248, 0.08);
+      font-weight: 600;
+    }
+    .dark .nav-link.active {
+      border-left-color: #38bdf8;
+      color: #38bdf8;
+      background-color: rgba(56, 189, 248, 0.1);
+    }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-800 dark:bg-[#0b0f19] dark:text-slate-200 font-sans antialiased selection:bg-sky-500/25 selection:text-sky-700 dark:selection:text-sky-300 transition-colors duration-200">
+
+  <!-- Top Reading Progress Bar -->
+  <div class="fixed top-0 left-0 right-0 h-1 z-50 bg-slate-200/70 dark:bg-slate-800/80">
+    <div id="reading-progress" class="h-full bg-gradient-to-r from-sky-400 via-emerald-400 to-amber-400 w-0 transition-all duration-100"></div>
+  </div>
+
+  <!-- Sticky Top Navigation Bar -->
+  <header class="sticky top-0 z-40 backdrop-blur-md bg-white/90 dark:bg-[#0b0f19]/90 border-b border-slate-200 dark:border-slate-800">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
+      <div class="flex items-center gap-3">
+        <button id="mobile-menu-btn" type="button" aria-label="Open Navigation Menu" class="lg:hidden p-2.5 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 focus:outline-none">
+          <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16" />
+          </svg>
+        </button>
+        <div class="flex items-center gap-3">
+          <span class="inline-flex items-center justify-center w-9 h-9 rounded-lg bg-gradient-to-br from-sky-500 to-emerald-500 text-slate-950 font-mono font-extrabold text-xs shadow-sm tracking-tight">IPC</span>
+          <div>
+            <span class="font-bold text-slate-900 dark:text-white tracking-tight text-sm sm:text-base block leading-tight">Linux Kernel IPC Internals</span>
+            <span class="text-xs font-mono text-slate-500 dark:text-slate-400 hidden sm:block">Modern Zero-Copy, Lockless &amp; Ring Primitives</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2 sm:gap-3">
+        <span class="hidden md:inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-mono bg-slate-100 dark:bg-[#111827] text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-800">
+          <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+          Linux 5.18+ / 6.x Kernel ABI
+        </span>
+        <button id="theme-toggle" type="button" aria-label="Toggle Color Theme" class="p-2.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-[#1e293b] transition-colors">
+          <!-- Sun icon (visible in dark mode) -->
+          <svg class="w-5 h-5 hidden dark:block text-amber-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <circle cx="12" cy="12" r="5" />
+            <path stroke-linecap="round" d="M12 1v2m0 18v2M4.22 4.22l1.42 1.42m12.72 12.72l1.42 1.42M1 12h2m18 0h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42" />
+          </svg>
+          <!-- Moon icon (visible in light mode) -->
+          <svg class="w-5 h-5 block dark:hidden text-slate-700" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M21 12.79A9 9 0 1111.21 3 7 7 0 0021 12.79z" />
+          </svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Mobile Sidebar Backdrop -->
+  <div id="mobile-backdrop" class="fixed inset-0 z-40 bg-slate-950/70 backdrop-blur-xs hidden lg:hidden"></div>
+
+  <!-- Main Layout Container -->
+  <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 flex flex-col lg:flex-row gap-8">
+
+    <!-- Left Sticky Sidebar TOC -->
+    <aside id="sidebar-drawer" class="fixed inset-y-0 left-0 z-50 w-72 bg-white dark:bg-[#0b0f19] border-r border-slate-200 dark:border-slate-800 p-5 overflow-y-auto transform -translate-x-full transition-transform duration-200 lg:static lg:translate-x-0 lg:w-72 lg:shrink-0 lg:bg-transparent lg:dark:bg-transparent lg:border-r-0 lg:p-0">
+      <div class="lg:sticky lg:top-24 space-y-6">
+        <div class="flex items-center justify-between lg:hidden pb-3 border-b border-slate-200 dark:border-slate-800">
+          <span class="font-bold text-sm text-slate-900 dark:text-white">Reference Manual TOC</span>
+          <button id="mobile-close-btn" type="button" aria-label="Close Navigation Menu" class="p-2 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+            </svg>
+          </button>
+        </div>
+
+        <nav aria-label="Documentation Sections" class="space-y-1 text-sm">
+          <p class="px-3 pb-2 text-xs font-mono font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">Architecture Contents</p>
+
+          <a href="#sec-1" class="nav-link block px-3 py-2 border-l-2 border-transparent rounded-r-lg text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition-colors">
+            1. POSIX IPC Bottlenecks
+          </a>
+          <a href="#sec-2" class="nav-link block px-3 py-2 border-l-2 border-transparent rounded-r-lg text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition-colors">
+            2. Interactive Data-Path Visualizer
+          </a>
+          <a href="#sec-3" class="nav-link block px-3 py-2 border-l-2 border-transparent rounded-r-lg text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition-colors">
+            3. Zero-Copy &amp; Lockless Primitives
+          </a>
+          <div class="pl-4 space-y-1 text-xs">
+            <a href="#sec-3-group-a" class="nav-link block px-3 py-1.5 border-l-2 border-transparent rounded-r-lg text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white">3A. Zero-Copy Memory &amp; DMA</a>
+            <a href="#sec-3-group-b" class="nav-link block px-3 py-1.5 border-l-2 border-transparent rounded-r-lg text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white">3B. Lockless Sync &amp; Wakeup</a>
+            <a href="#sec-3-group-c" class="nav-link block px-3 py-1.5 border-l-2 border-transparent rounded-r-lg text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white">3C. Async Rings &amp; Kernel RPC</a>
+            <a href="#sec-3-code" class="nav-link block px-3 py-1.5 border-l-2 border-transparent rounded-r-lg text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white">3D. Runnable C Implementations</a>
+          </div>
+          <a href="#sec-4" class="nav-link block px-3 py-2 border-l-2 border-transparent rounded-r-lg text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition-colors">
+            4. Comparison Matrix &amp; Blueprint
+          </a>
+          <a href="#sec-5" class="nav-link block px-3 py-2 border-l-2 border-transparent rounded-r-lg text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition-colors">
+            5. IPC Architecture Advisor
+          </a>
+        </nav>
+
+        <!-- Systems Architecture Principle Card -->
+        <div class="p-4 rounded-xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 shadow-xs space-y-2">
+          <div class="flex items-center gap-2 text-xs font-mono font-semibold text-sky-600 dark:text-sky-400">
+            <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z" />
+            </svg>
+            <span>MECHANICAL SYMPATHY RULE</span>
+          </div>
+          <p class="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+            High-throughput Linux IPC decouples transport into <strong>Three Planes</strong>: zero-copy pages (<code>memfd</code>/<code>dma-buf</code>) for data, atomic ring indices (<code>futex</code>) for control, and 8-byte counters (<code>eventfd</code>) strictly for empty-to-non-empty wakeups.
+          </p>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Content Column -->
+    <main class="flex-1 min-w-0 space-y-14">
+
+      <!-- ===================================================================== -->
+      <!-- HERO SECTION & ARCHITECTURAL OVERVIEW                                 -->
+      <!-- ===================================================================== -->
+      <section class="rounded-2xl bg-[#111827] border border-slate-800 p-6 sm:p-10 text-white relative overflow-hidden shadow-xl">
+        <div class="absolute -right-24 -top-24 w-80 h-80 rounded-full bg-sky-500/10 blur-3xl pointer-events-none"></div>
+        <div class="absolute -left-24 -bottom-24 w-80 h-80 rounded-full bg-emerald-500/10 blur-3xl pointer-events-none"></div>
+
+        <div class="relative z-10 space-y-5">
+          <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-sky-500/15 border border-sky-400/30 text-sky-300 font-mono text-xs font-semibold tracking-wider">
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <rect x="4" y="4" width="16" height="16" rx="2" />
+              <path d="M9 9h6v6H9z" />
+            </svg>
+            <span>LINUX KERNEL &amp; POSIX SYSTEMS ARCHITECTURE</span>
+          </div>
+
+          <h1 class="text-2xl sm:text-4xl lg:text-5xl font-extrabold tracking-tight leading-tight text-white">
+            Modern Linux IPC Performance Enhancements
+          </h1>
+
+          <p class="text-slate-300 text-sm sm:text-lg max-w-3xl leading-relaxed">
+            Eliminating Double Memory Copies, Syscall Context-Switch Overhead, and CPU-GPU Hardware Isolation Walls Beyond Standard POSIX.
+          </p>
+
+          <!-- 4 KPI Highlight Cards -->
+          <div class="pt-3 grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5">
+            <div class="p-4 rounded-xl bg-[#1e293b]/80 border border-slate-700/80 space-y-1">
+              <div class="flex items-center justify-between text-sky-400">
+                <span class="font-mono text-xs uppercase tracking-wider">Data Plane</span>
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4" />
+                </svg>
+              </div>
+              <div class="font-mono font-extrabold text-xl text-white">0 CPU Copies</div>
+              <div class="text-xs text-slate-400 font-mono">dma-buf &amp; sealed memfd</div>
+            </div>
+
+            <div class="p-4 rounded-xl bg-[#1e293b]/80 border border-slate-700/80 space-y-1">
+              <div class="flex items-center justify-between text-emerald-400">
+                <span class="font-mono text-xs uppercase tracking-wider">Fast Path</span>
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z" />
+                </svg>
+              </div>
+              <div class="font-mono font-extrabold text-xl text-white">0 Syscalls</div>
+              <div class="text-xs text-slate-400 font-mono">futex fast-path &amp; io_uring SQPOLL</div>
+            </div>
+
+            <div class="p-4 rounded-xl bg-[#1e293b]/80 border border-slate-700/80 space-y-1">
+              <div class="flex items-center justify-between text-amber-400">
+                <span class="font-mono text-xs uppercase tracking-wider">Wakeup Footprint</span>
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" />
+                </svg>
+              </div>
+              <div class="font-mono font-extrabold text-xl text-white">1 FD / 8 Bytes</div>
+              <div class="text-xs text-slate-400 font-mono">eventfd vs. 64KB pipe</div>
+            </div>
+
+            <div class="p-4 rounded-xl bg-[#1e293b]/80 border border-slate-700/80 space-y-1">
+              <div class="flex items-center justify-between text-violet-400">
+                <span class="font-mono text-xs uppercase tracking-wider">Integrity</span>
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" />
+                </svg>
+              </div>
+              <div class="font-mono font-extrabold text-xl text-white">Kernel-Enforced</div>
+              <div class="text-xs text-slate-400 font-mono">File Sealing &amp; Binder UID/PID</div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===================================================================== -->
+      <!-- SECTION 1: Architectural Bottlenecks of Standard POSIX IPC            -->
+      <!-- ===================================================================== -->
+      <section id="sec-1" class="scroll-mt-24 space-y-6">
+        <div class="border-b border-slate-200 dark:border-slate-800 pb-4">
+          <span class="font-mono text-xs font-semibold text-sky-600 dark:text-sky-400 uppercase tracking-wider">Section 01</span>
+          <h2 class="text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white mt-1">
+            Architectural Bottlenecks of Standard POSIX IPC
+          </h2>
+          <p class="text-slate-600 dark:text-slate-400 mt-2 text-sm sm:text-base leading-relaxed">
+            Standard POSIX IPC mechanisms (<code>pipe</code>, <code>FIFO</code>, <code>AF_UNIX</code>, <code>mq_*</code>, <code>shm_*</code>, and <code>sem_*</code>) prioritize cross-OS portability across Unix derivatives. Under modern multi-core workloads, high-frequency RPC pipelines, and heterogeneous AI inference stacks, four structural limitations emerge:
+          </p>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+          <!-- Card A: Double Memory Copying & Cache Pollution -->
+          <article class="rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 p-6 shadow-xs space-y-3.5">
+            <div class="flex items-center justify-between">
+              <div class="inline-flex items-center gap-2.5">
+                <span class="w-9 h-9 rounded-lg bg-rose-500/15 text-rose-500 flex items-center justify-center">
+                  <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
+                  </svg>
+                </span>
+                <span class="font-mono text-xs font-semibold text-rose-500 uppercase">Bottleneck 01</span>
+              </div>
+              <span class="px-2.5 py-0.5 rounded-md font-mono text-xs bg-rose-500/10 text-rose-500 border border-rose-500/20">2× CPU Copies</span>
+            </div>
+            <h3 class="text-lg font-bold text-slate-900 dark:text-white">
+              Double Memory Copying &amp; Cache Pollution
+            </h3>
+            <p class="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
+              Every message transmitted over <code>pipe()</code>, <code>FIFO</code>, <code>mq_send()</code>, or Unix Domain Sockets crosses the user-kernel boundary twice via CPU-bound copy routines:
+            </p>
+            <div class="p-3 rounded-xl bg-slate-50 dark:bg-[#0b0f19] border border-slate-200 dark:border-slate-800 font-mono text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
+              User Space A <span class="text-rose-400">&rarr; copy_from_user() &rarr;</span> Kernel Buffer (<code>pipe_buffer</code> / <code>sk_buff</code>) <span class="text-rose-400">&rarr; copy_to_user() &rarr;</span> User Space B
+            </div>
+            <p class="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
+              Beyond consuming 2× DRAM bus bandwidth, bulk copies evict active application working sets from L1, L2, and L3 CPU caches, inducing downstream cache misses.
+            </p>
+          </article>
+
+          <!-- Card B: Syscall & Context-Switch Overhead -->
+          <article class="rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 p-6 shadow-xs space-y-3.5">
+            <div class="flex items-center justify-between">
+              <div class="inline-flex items-center gap-2.5">
+                <span class="w-9 h-9 rounded-lg bg-amber-500/15 text-amber-400 flex items-center justify-center">
+                  <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+                  </svg>
+                </span>
+                <span class="font-mono text-xs font-semibold text-amber-400 uppercase">Bottleneck 02</span>
+              </div>
+              <span class="px-2.5 py-0.5 rounded-md font-mono text-xs bg-amber-500/10 text-amber-400 border border-amber-500/20">Ring 3 &harr; Ring 0</span>
+            </div>
+            <h3 class="text-lg font-bold text-slate-900 dark:text-white">
+              Syscall &amp; Context-Switch Overhead
+            </h3>
+            <p class="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
+              Standard POSIX I/O requires a privileged <code>syscall</code> transition per <code>write()</code>, <code>read()</code>, or <code>mq_receive()</code>. On modern CPUs hardened against speculative execution side-channels, mode switches incur severe microarchitectural penalties:
+            </p>
+            <ul class="text-sm text-slate-600 dark:text-slate-400 space-y-1.5 list-disc pl-5">
+              <li><strong>KPTI (Kernel Page-Table Isolation)</strong>: Swaps CR3 page-table registers and flushes non-global TLB entries on every kernel entry/exit.</li>
+              <li><strong>Spectre / Meltdown Mitigations</strong>: Retpoline and IBRS/IBPB barriers drain branch target buffers (BTB), inflating high-frequency micro-messaging latency from tens of nanoseconds to microseconds.</li>
+            </ul>
+          </article>
+
+          <!-- Card C: Heterogeneous Hardware Isolation Wall -->
+          <article class="rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 p-6 shadow-xs space-y-3.5">
+            <div class="flex items-center justify-between">
+              <div class="inline-flex items-center gap-2.5">
+                <span class="w-9 h-9 rounded-lg bg-violet-500/15 text-violet-400 flex items-center justify-center">
+                  <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <rect x="4" y="4" width="16" height="16" rx="2" />
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M9 9h6v6H9zM9 1v3m6-3v3M9 20v3m6-3v3M20 9h3M20 14h3M1 9h3M1 14h3" />
+                  </svg>
+                </span>
+                <span class="font-mono text-xs font-semibold text-violet-400 uppercase">Bottleneck 03</span>
+              </div>
+              <span class="px-2.5 py-0.5 rounded-md font-mono text-xs bg-violet-500/10 text-violet-400 border border-violet-500/20">CPU RAM &ne; VRAM</span>
+            </div>
+            <h3 class="text-lg font-bold text-slate-900 dark:text-white">
+              Heterogeneous Hardware Isolation Wall
+            </h3>
+            <p class="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
+              POSIX shared memory (<code>shm_open()</code> + <code>mmap()</code>) only abstracts host <strong>CPU DRAM pages (<code>tmpfs</code>)</strong>. It has no kernel representation for device-local memory or scatter-gather DMA engines across GPUs, NPUs, or V4L2 camera ISPs.
+            </p>
+            <p class="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
+              Passing a 4K camera frame via POSIX <code>shm_open()</code> to a CUDA inference worker forces a multi-hop bottleneck: <strong>Camera DMA &rarr; Host RAM &rarr; POSIX SHM &rarr; CPU copy to Pinned Memory &rarr; PCIe DMA to GPU VRAM</strong>.
+            </p>
+          </article>
+
+          <!-- Card D: Lifecycle & Security Hazards -->
+          <article class="rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 p-6 shadow-xs space-y-3.5">
+            <div class="flex items-center justify-between">
+              <div class="inline-flex items-center gap-2.5">
+                <span class="w-9 h-9 rounded-lg bg-sky-500/15 text-sky-400 flex items-center justify-center">
+                  <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
+                  </svg>
+                </span>
+                <span class="font-mono text-xs font-semibold text-sky-400 uppercase">Bottleneck 04</span>
+              </div>
+              <span class="px-2.5 py-0.5 rounded-md font-mono text-xs bg-sky-500/10 text-sky-400 border border-sky-500/20">SIGBUS &amp; Leaks</span>
+            </div>
+            <h3 class="text-lg font-bold text-slate-900 dark:text-white">
+              Lifecycle &amp; Security Hazards
+            </h3>
+            <ul class="text-sm text-slate-600 dark:text-slate-400 space-y-2 list-disc pl-5">
+              <li><strong>Orphaned <code>/dev/shm</code> Artifacts</strong>: <code>shm_open()</code> and <code>sem_open()</code> have kernel persistence; processes killed via <code>SIGKILL</code> leave behind leaked RAM objects if <code>*_unlink()</code> is skipped.</li>
+              <li><strong>Fatal <code>SIGBUS</code> Truncation Attacks</strong>: If an untrusted producer shrinks a shared <code>shm_open()</code> object via <code>ftruncate()</code>, readers dereferencing mapped pointers immediately crash with <code>SIGBUS</code>.</li>
+              <li><strong>FD Inheritance Leaks</strong>: Legacy POSIX APIs without atomic <code>O_CLOEXEC</code> expose open IPC descriptors across multi-threaded <code>fork()</code> + <code>execve()</code> boundaries.</li>
+            </ul>
+          </article>
+        </div>
+      </section>
+
+      <!-- ===================================================================== -->
+      <!-- SECTION 2: Interactive Data-Path & Copy-Count Visualizer              -->
+      <!-- ===================================================================== -->
+      <section id="sec-2" class="scroll-mt-24 space-y-6">
+        <div class="border-b border-slate-200 dark:border-slate-800 pb-4">
+          <span class="font-mono text-xs font-semibold text-sky-600 dark:text-sky-400 uppercase tracking-wider">Section 02</span>
+          <h2 class="text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white mt-1">
+            Interactive Data-Path &amp; Copy-Count Visualizer
+          </h2>
+          <p class="text-slate-600 dark:text-slate-400 mt-2 text-sm sm:text-base">
+            Select an IPC architecture below to inspect animated packet movement across User Space, Kernel Space, and Hardware DMA engines, along with live telemetry metrics.
+          </p>
+        </div>
+
+        <div class="rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 p-5 sm:p-7 shadow-sm space-y-6">
+          <!-- 4 Interactive Selector Tabs -->
+          <div role="tablist" aria-label="Select IPC Transport Architecture" class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
+            <button type="button" data-mode="posix" class="viz-tab text-left p-4 rounded-xl border-2 transition-all cursor-pointer">
+              <div class="flex items-center justify-between mb-1.5">
+                <span class="font-mono text-xs font-bold px-2 py-0.5 rounded bg-rose-500/15 text-rose-400">2 Copies</span>
+                <span class="font-mono text-xs text-slate-400">01</span>
+              </div>
+              <div class="font-bold text-sm text-slate-900 dark:text-white">Standard POSIX Pipe / Socket (2 Copies)</div>
+              <div class="text-xs text-slate-500 dark:text-slate-400 mt-1">Dual user-kernel buffer staging</div>
+            </button>
+
+            <button type="button" data-mode="cma" class="viz-tab text-left p-4 rounded-xl border-2 transition-all cursor-pointer">
+              <div class="flex items-center justify-between mb-1.5">
+                <span class="font-mono text-xs font-bold px-2 py-0.5 rounded bg-amber-500/15 text-amber-400">1 Copy</span>
+                <span class="font-mono text-xs text-slate-400">02</span>
+              </div>
+              <div class="font-bold text-sm text-slate-900 dark:text-white">process_vm_readv() / Binder (1 Copy)</div>
+              <div class="text-xs text-slate-500 dark:text-slate-400 mt-1">Cross-VMA copy / mapped pool</div>
+            </button>
+
+            <button type="button" data-mode="memfd" class="viz-tab text-left p-4 rounded-xl border-2 transition-all cursor-pointer">
+              <div class="flex items-center justify-between mb-1.5">
+                <span class="font-mono text-xs font-bold px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-400">0 Copies</span>
+                <span class="font-mono text-xs text-slate-400">03</span>
+              </div>
+              <div class="font-bold text-sm text-slate-900 dark:text-white">memfd_create() + File Sealing (0 Copies)</div>
+              <div class="text-xs text-slate-500 dark:text-slate-400 mt-1">Immutable shared pages + futex</div>
+            </button>
+
+            <button type="button" data-mode="dmabuf" class="viz-tab text-left p-4 rounded-xl border-2 transition-all cursor-pointer">
+              <div class="flex items-center justify-between mb-1.5">
+                <span class="font-mono text-xs font-bold px-2 py-0.5 rounded bg-sky-500/15 text-sky-400">0 CPU Copies</span>
+                <span class="font-mono text-xs text-slate-400">04</span>
+              </div>
+              <div class="font-bold text-sm text-slate-900 dark:text-white">dma-buf Hardware Sharing (0 CPU Copies)</div>
+              <div class="text-xs text-slate-500 dark:text-slate-400 mt-1">Direct sensor-to-GPU DMA FD</div>
+            </button>
+          </div>
+
+          <!-- Dynamic Animated SVG Diagram -->
+          <div class="rounded-xl bg-[#0b0f19] border border-slate-800 p-4 sm:p-6 overflow-x-auto">
+            <svg id="ipc-svg" viewBox="0 0 880 330" class="w-full min-w-[700px] h-auto select-none" role="img" aria-label="IPC Data Path Architecture Diagram">
+              <defs>
+                <marker id="arrow-rose" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+                  <path d="M0,0 L0,6 L7,3 z" fill="#f43f5e" />
+                </marker>
+                <marker id="arrow-amber" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+                  <path d="M0,0 L0,6 L7,3 z" fill="#f59e0b" />
+                </marker>
+                <marker id="arrow-emerald" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+                  <path d="M0,0 L0,6 L7,3 z" fill="#10b981" />
+                </marker>
+                <marker id="arrow-sky" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+                  <path d="M0,0 L0,6 L7,3 z" fill="#38bdf8" />
+                </marker>
+              </defs>
+
+              <!-- Privilege Boundary Line -->
+              <line x1="20" y1="142" x2="860" y2="142" stroke="#334155" stroke-width="1.5" stroke-dasharray="5 5" />
+              <text x="28" y="131" fill="#94a3b8" font-family="JetBrains Mono, monospace" font-size="11" font-weight="600">USER SPACE (RING 3)</text>
+              <text x="28" y="159" fill="#94a3b8" font-family="JetBrains Mono, monospace" font-size="11" font-weight="600">KERNEL SPACE (RING 0) &amp; PHYSICAL HARDWARE DMA</text>
+
+              <!-- Process A (Producer) -->
+              <rect x="36" y="24" width="245" height="96" rx="12" fill="#111827" stroke="#334155" stroke-width="2" />
+              <text x="56" y="50" fill="#f8fafc" font-family="Inter, sans-serif" font-size="14" font-weight="700">Process A (Producer)</text>
+              <rect id="proc-a-buf" x="56" y="64" width="205" height="40" rx="7" fill="#1e293b" stroke="#475569" stroke-width="1.5" />
+              <text id="proc-a-label" x="158" y="88" text-anchor="middle" fill="#e2e8f0" font-family="JetBrains Mono, monospace" font-size="11.5">User Buffer A (Heap/Stack)</text>
+
+              <!-- Process B (Consumer) -->
+              <rect x="599" y="24" width="245" height="96" rx="12" fill="#111827" stroke="#334155" stroke-width="2" />
+              <text x="619" y="50" fill="#f8fafc" font-family="Inter, sans-serif" font-size="14" font-weight="700">Process B (Consumer)</text>
+              <rect id="proc-b-buf" x="619" y="64" width="205" height="40" rx="7" fill="#1e293b" stroke="#475569" stroke-width="1.5" />
+              <text id="proc-b-label" x="721" y="88" text-anchor="middle" fill="#e2e8f0" font-family="JetBrains Mono, monospace" font-size="11.5">User Buffer B (Heap/Stack)</text>
+
+              <!-- Kernel Space Staging / Page Table Box -->
+              <rect id="kernel-box" x="295" y="174" width="290" height="72" rx="12" fill="#111827" stroke="#334155" stroke-width="2" />
+              <text id="kernel-title" x="440" y="203" text-anchor="middle" fill="#f8fafc" font-family="JetBrains Mono, monospace" font-size="12.5" font-weight="600">Kernel Ring Buffer (pipe / sk_buff)</text>
+              <text id="kernel-sub" x="440" y="225" text-anchor="middle" fill="#94a3b8" font-family="Inter, sans-serif" font-size="11.5">Intermediate Kernel Staging Memory</text>
+
+              <!-- Physical RAM / Hardware DMA Box -->
+              <rect id="phys-box" x="235" y="260" width="410" height="54" rx="10" fill="#111827" stroke="#1e293b" stroke-width="1.5" />
+              <text id="phys-label" x="440" y="292" text-anchor="middle" fill="#94a3b8" font-family="JetBrains Mono, monospace" font-size="11.5">Physical Page Frames / Hardware DMA Scatter-Gather Table</text>
+
+              <!-- Dynamic Animated Data Packets & Copy Paths -->
+              <g id="svg-dynamic-paths"></g>
+            </svg>
+          </div>
+
+          <!-- Live Telemetry Panel (5 Metrics) -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3" id="viz-metrics">
+            <!-- Populated dynamically via JavaScript -->
+          </div>
+
+          <!-- Detailed Architectural Walkthrough Box -->
+          <div id="viz-explanation" class="p-4 sm:p-5 rounded-xl bg-slate-50 dark:bg-[#0b0f19] border border-slate-200 dark:border-slate-800 text-sm text-slate-700 dark:text-slate-300 leading-relaxed space-y-2">
+            <!-- Populated dynamically via JavaScript -->
+          </div>
+        </div>
+      </section>
+
+      <!-- ===================================================================== -->
+      <!-- SECTION 3: Zero-Copy & Lockless Linux Primitives Deep Dive            -->
+      <!-- ===================================================================== -->
+      <section id="sec-3" class="scroll-mt-24 space-y-8">
+        <div class="border-b border-slate-200 dark:border-slate-800 pb-4">
+          <span class="font-mono text-xs font-semibold text-sky-600 dark:text-sky-400 uppercase tracking-wider">Section 03</span>
+          <h2 class="text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white mt-1">
+            Zero-Copy &amp; Lockless Linux Primitives Deep Dive
+          </h2>
+          <p class="text-slate-600 dark:text-slate-400 mt-2 text-sm sm:text-base">
+            Modern Linux bypasses POSIX serialization by passing <strong>page-table mappings and capability descriptors (FDs)</strong> instead of copying payload bytes, and by executing synchronization directly in user-space cache lines.
+          </p>
+        </div>
+
+        <!-- Group A: Zero-Copy Memory & Direct Transfer -->
+        <div id="sec-3-group-a" class="scroll-mt-24 space-y-4">
+          <div class="flex items-center gap-2.5">
+            <span class="px-2.5 py-1 rounded-md font-mono text-xs font-bold bg-sky-500/15 text-sky-400 border border-sky-500/30">GROUP A</span>
+            <h3 class="text-xl font-bold text-slate-900 dark:text-white">Zero-Copy Memory &amp; Direct Transfer</h3>
+          </div>
+
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <!-- memfd_create + File Sealing -->
+            <div class="rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 p-6 shadow-xs space-y-4 lg:col-span-2">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="flex items-center gap-2.5">
+                  <span class="w-8 h-8 rounded-lg bg-sky-500/15 text-sky-400 flex items-center justify-center">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                      <path stroke-linecap="round" stroke-linejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
+                    </svg>
+                  </span>
+                  <h4 class="text-lg font-bold text-slate-900 dark:text-white"><code>memfd_create()</code> + File Sealing</h4>
+                </div>
+                <span class="font-mono text-xs px-2.5 py-1 rounded bg-sky-500/10 text-sky-400 border border-sky-500/20">Linux 3.17+ · Replaces shm_open()</span>
+              </div>
+
+              <p class="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
+                <code>memfd_create(const char *name, unsigned int flags)</code> allocates an anonymous, RAM-backed file object in an internal <code>tmpfs</code> instance and returns a standard File Descriptor—eliminating <code>/dev/shm</code> path collisions and orphaned files on process crashes. When created with <code>MFD_ALLOW_SEALING | MFD_CLOEXEC</code>, producers can apply immutable kernel seals via <code>fcntl(fd, F_ADD_SEALS, ...)</code> before passing the FD to untrusted peers:
+              </p>
+
+              <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 text-xs">
+                <div class="p-3.5 rounded-xl bg-slate-50 dark:bg-[#0b0f19] border border-slate-200 dark:border-slate-800 space-y-1">
+                  <code class="text-sky-400 font-bold">F_SEAL_SHRINK</code>
+                  <p class="text-slate-600 dark:text-slate-400 leading-relaxed">Prevents reducing file size via <code>ftruncate()</code>, permanently eliminating <code>SIGBUS</code> crashes in mapped consumers.</p>
+                </div>
+                <div class="p-3.5 rounded-xl bg-slate-50 dark:bg-[#0b0f19] border border-slate-200 dark:border-slate-800 space-y-1">
+                  <code class="text-emerald-400 font-bold">F_SEAL_GROW</code>
+                  <p class="text-slate-600 dark:text-slate-400 leading-relaxed">Locks the upper bound of the buffer allocation, preventing unexpected memory expansion.</p>
+                </div>
+                <div class="p-3.5 rounded-xl bg-slate-50 dark:bg-[#0b0f19] border border-slate-200 dark:border-slate-800 space-y-1">
+                  <code class="text-amber-400 font-bold">F_SEAL_WRITE</code>
+                  <p class="text-slate-600 dark:text-slate-400 leading-relaxed">Freezes contents as an immutable snapshot (requires unmapping all writable <code>MAP_SHARED</code> regions first).</p>
+                </div>
+                <div class="p-3.5 rounded-xl bg-slate-50 dark:bg-[#0b0f19] border border-slate-200 dark:border-slate-800 space-y-1">
+                  <code class="text-violet-400 font-bold">F_SEAL_SEAL</code>
+                  <p class="text-slate-600 dark:text-slate-400 leading-relaxed">Seals the seal mask itself so no downstream process can append new seal restrictions.</p>
+                </div>
+              </div>
+            </div>
+
+            <!-- dma-buf Framework -->
+            <div class="rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 p-6 shadow-xs space-y-3">
+              <div class="flex items-center justify-between">
+                <h4 class="text-lg font-bold text-slate-900 dark:text-white"><code>dma-buf</code> Sharing Framework</h4>
+                <span class="font-mono text-xs px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-400">0× CPU Copy</span>
+              </div>
+              <p class="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
+                Exports physical device memory (V4L2 camera ISP buffers, DRM framebuffers, or GPU VRAM) as a kernel <code>struct dma_buf</code> backed by an <code>sg_table</code> and wrapped in a standard FD. Passing that FD over <code>AF_UNIX</code> via <code>SCM_RIGHTS</code> allows CUDA or Vulkan consumers to import the physical pages directly—with <strong>zero CPU memory copies</strong>.
+              </p>
+            </div>
+
+            <!-- process_vm_readv / writev -->
+            <div class="rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 p-6 shadow-xs space-y-3">
+              <div class="flex items-center justify-between">
+                <h4 class="text-lg font-bold text-slate-900 dark:text-white"><code>process_vm_readv()</code> / <code>writev()</code></h4>
+                <span class="font-mono text-xs px-2 py-0.5 rounded bg-amber-500/10 text-amber-400">1× Cross-VMA Copy</span>
+              </div>
+              <p class="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
+                Cross-Memory Attach (CMA) pins remote process pages via <code>get_user_pages_remote()</code> and copies scatter-gather <code>iovec</code> ranges directly between two virtual address spaces in a single syscall. Bypasses kernel staging buffers and is widely used in <strong>OpenMPI</strong> intra-node collectives (governed by <code>PTRACE_MODE_ATTACH_REALCREDS</code>).
+              </p>
+            </div>
+
+            <!-- splice & vmsplice -->
+            <div class="rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 p-6 shadow-xs space-y-3 lg:col-span-2">
+              <div class="flex items-center justify-between">
+                <h4 class="text-lg font-bold text-slate-900 dark:text-white"><code>splice()</code> &amp; <code>vmsplice()</code></h4>
+                <span class="font-mono text-xs px-2 py-0.5 rounded bg-sky-500/10 text-sky-400">Page-Cache Pointer Remapping</span>
+              </div>
+              <p class="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
+                Linux pipes internally manage an array of <code>struct pipe_buffer</code> descriptors pointing to physical <code>struct page</code> frames. <code>vmsplice(..., SPLICE_F_GIFT)</code> grafts page-aligned user memory directly into a pipe without copying bytes, while <code>splice()</code> transfers page references between a pipe and another FD (such as a TCP socket) entirely inside kernel space.
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <!-- Group B: User-Space Synchronization & Lightweight Wakeup -->
+        <div id="sec-3-group-b" class="scroll-mt-24 space-y-4">
+          <div class="flex items-center gap-2.5">
+            <span class="px-2.5 py-1 rounded-md font-mono text-xs font-bold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">GROUP B</span>
+            <h3 class="text-xl font-bold text-slate-900 dark:text-white">User-Space Synchronization &amp; Lightweight Wakeup</h3>
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+            <!-- futex -->
+            <div class="rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 p-6 shadow-xs space-y-3">
+              <div class="flex items-center justify-between">
+                <h4 class="text-lg font-bold text-slate-900 dark:text-white"><code>futex()</code> (Fast Userspace Mutex)</h4>
+                <span class="font-mono text-xs px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-400">0 Syscalls Uncontended</span>
+              </div>
+              <p class="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
+                Operates on a 32-bit aligned integer placed in shared memory. On the uncontended <strong>fast-path</strong>, processes acquire and release locks via a single CPU atomic instruction (<code>LOCK CMPXCHG</code> / <code>LDXR</code>) in ~10 ns with <strong>zero syscalls</strong>. Only when contention occurs does the thread invoke <code>futex(FUTEX_WAIT)</code> to sleep in a kernel wait-queue hashed by physical page address (<code>union futex_key</code>).
+              </p>
+            </div>
+
+            <!-- eventfd -->
+            <div class="rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 p-6 shadow-xs space-y-3">
+              <div class="flex items-center justify-between">
+                <h4 class="text-lg font-bold text-slate-900 dark:text-white"><code>eventfd()</code> Counter Notification</h4>
+                <span class="font-mono text-xs px-2 py-0.5 rounded bg-amber-500/10 text-amber-400">1 FD · 8 Bytes</span>
+              </div>
+              <p class="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
+                Replaces the legacy POSIX Self-Pipe Trick (which wastes 2 FDs and a 64 KB ring buffer). <code>eventfd()</code> allocates <strong>1 FD</strong> backed by an <strong>8-byte (<code>uint64_t</code>) kernel counter</strong>. Multiple <code>write()</code> signals atomically accumulate, coalescing bursts so a single <code>read()</code> inside an <code>epoll_wait()</code> loop drains all pending notifications at once.
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <!-- Group C: Asynchronous Rings & Kernel-Native RPC -->
+        <div id="sec-3-group-c" class="scroll-mt-24 space-y-4">
+          <div class="flex items-center gap-2.5">
+            <span class="px-2.5 py-1 rounded-md font-mono text-xs font-bold bg-violet-500/15 text-violet-400 border border-violet-500/30">GROUP C</span>
+            <h3 class="text-xl font-bold text-slate-900 dark:text-white">Asynchronous Rings &amp; Kernel-Native RPC</h3>
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+            <!-- io_uring -->
+            <div class="rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 p-6 shadow-xs space-y-3">
+              <div class="flex items-center justify-between">
+                <h4 class="text-lg font-bold text-slate-900 dark:text-white"><code>io_uring</code> (<code>MSG_RING</code> + <code>SQPOLL</code>)</h4>
+                <span class="font-mono text-xs px-2 py-0.5 rounded bg-violet-500/10 text-violet-400">Linux 5.18+</span>
+              </div>
+              <p class="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
+                Uses lock-free Submission Queue (SQ) and Completion Queue (CQ) rings shared between user space and the kernel. With <code>IORING_OP_MSG_RING</code>, one process directly posts a CQE payload into another process's ring; paired with <code>IORING_SETUP_SQPOLL</code>, bidirectional messaging runs with <strong>zero syscalls</strong> under sustained load.
+              </p>
+            </div>
+
+            <!-- Linux Binder -->
+            <div class="rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 p-6 shadow-xs space-y-3">
+              <div class="flex items-center justify-between">
+                <h4 class="text-lg font-bold text-slate-900 dark:text-white">Linux <code>Binder</code> Driver</h4>
+                <span class="font-mono text-xs px-2 py-0.5 rounded bg-sky-500/10 text-sky-400">1-Copy Authenticated RPC</span>
+              </div>
+              <p class="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
+                Mainline Linux object-oriented RPC driver (<code>/dev/binder</code>). The kernel copies transaction payloads once from the sender's buffer directly into pages pre-<code>mmap()</code>'d into the receiver's address space, while automatically injecting tamper-proof <code>sender_pid</code> and <code>sender_euid</code> credentials.
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <!-- Interactive Tabbed C Code Viewer -->
+        <div id="sec-3-code" class="scroll-mt-24 rounded-2xl bg-[#111827] border border-slate-800 overflow-hidden shadow-lg">
+          <div class="px-4 sm:px-6 py-3.5 bg-[#1e293b]/80 border-b border-slate-800 flex flex-wrap items-center justify-between gap-3">
+            <div class="flex items-center gap-2" role="tablist" aria-label="C Code Examples">
+              <button type="button" data-code-tab="memfd" class="code-tab-btn px-3.5 py-1.5 rounded-lg font-mono text-xs font-semibold bg-sky-500 text-slate-950 transition-colors cursor-pointer">
+                memfd_seal_scm.c
+              </button>
+              <button type="button" data-code-tab="eventfd" class="code-tab-btn px-3.5 py-1.5 rounded-lg font-mono text-xs font-semibold bg-slate-800 text-slate-300 hover:text-white transition-colors cursor-pointer">
+                eventfd_epoll_demo.c
+              </button>
+            </div>
+
+            <div class="flex items-center gap-2">
+              <button type="button" id="copy-active-code-btn" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-mono text-xs font-medium bg-slate-800 hover:bg-emerald-600 text-slate-200 hover:text-white border border-slate-700 transition-colors cursor-pointer">
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                  <rect x="9" y="9" width="13" height="13" rx="2" />
+                  <path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1" />
+                </svg>
+                <span id="copy-btn-label">Copy Source</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Compile & Run Command Strip -->
+          <div class="px-4 sm:px-6 py-2.5 bg-[#0b0f19] border-b border-slate-800/80 flex flex-wrap items-center justify-between gap-2 text-xs font-mono">
+            <div class="flex items-center gap-2 text-slate-400">
+              <span class="text-emerald-400 font-bold">$</span>
+              <span id="compile-cmd-text" class="text-slate-200">gcc -O2 -Wall -Wextra memfd_seal_scm.c -o memfd_seal_scm &amp;&amp; ./memfd_seal_scm</span>
+            </div>
+            <span id="code-desc-badge" class="text-sky-400">Anonymous Sealed Memory + SCM_RIGHTS FD Passing</span>
+          </div>
+
+          <!-- Code Panel 1: memfd_seal_scm.c -->
+          <pre id="panel-memfd" class="p-4 sm:p-6 overflow-x-auto text-xs sm:text-sm font-mono text-slate-200 leading-relaxed"><code>#define _GNU_SOURCE
+#include &lt;stdio.h&gt;
+#include &lt;stdlib.h&gt;
+#include &lt;string.h&gt;
+#include &lt;unistd.h&gt;
+#include &lt;fcntl.h&gt;
+#include &lt;sys/mman.h&gt;
+#include &lt;sys/socket.h&gt;
+#include &lt;sys/wait.h&gt;
+
+#define SHM_SIZE 4096
+
+/* Transmit an open File Descriptor across processes via AF_UNIX SCM_RIGHTS */
+static int send_fd(int sock, int fd_to_send) {
+    struct msghdr msg = {0};
+    char dummy = 'F';
+    struct iovec io = { .iov_base = &amp;dummy, .iov_len = sizeof(dummy) };
+
+    char cmsg_buf[CMSG_SPACE(sizeof(int))];
+    memset(cmsg_buf, 0, sizeof(cmsg_buf));
+
+    msg.msg_iov = &amp;io;
+    msg.msg_iovlen = 1;
+    msg.msg_control = cmsg_buf;
+    msg.msg_controllen = sizeof(cmsg_buf);
+
+    struct cmsghdr *cmsg = CMSG_FIRSTHDR(&amp;msg);
+    cmsg-&gt;cmsg_level = SOL_SOCKET;
+    cmsg-&gt;cmsg_type  = SCM_RIGHTS;
+    cmsg-&gt;cmsg_len   = CMSG_LEN(sizeof(int));
+    memcpy(CMSG_DATA(cmsg), &amp;fd_to_send, sizeof(int));
+
+    return sendmsg(sock, &amp;msg, 0);
+}
+
+static int recv_fd(int sock) {
+    struct msghdr msg = {0};
+    char dummy;
+    struct iovec io = { .iov_base = &amp;dummy, .iov_len = sizeof(dummy) };
+    char cmsg_buf[CMSG_SPACE(sizeof(int))];
+
+    msg.msg_iov = &amp;io;
+    msg.msg_iovlen = 1;
+    msg.msg_control = cmsg_buf;
+    msg.msg_controllen = sizeof(cmsg_buf);
+
+    if (recvmsg(sock, &amp;msg, 0) &lt;= 0) return -1;
+
+    struct cmsghdr *cmsg = CMSG_FIRSTHDR(&amp;msg);
+    if (!cmsg || cmsg-&gt;cmsg_type != SCM_RIGHTS) return -1;
+
+    int received_fd;
+    memcpy(&amp;received_fd, CMSG_DATA(cmsg), sizeof(int));
+    return received_fd;
+}
+
+int main(void) {
+    int sv[2];
+    if (socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, sv) == -1) {
+        perror("socketpair");
+        exit(EXIT_FAILURE);
+    }
+
+    pid_t pid = fork();
+    if (pid == 0) {
+        /* Consumer: Verify kernel seals before mapping read-only */
+        close(sv[0]);
+        int mfd = recv_fd(sv[1]);
+        if (mfd &lt; 0) exit(EXIT_FAILURE);
+
+        unsigned int seals = fcntl(mfd, F_GET_SEALS);
+        if (!(seals &amp; F_SEAL_SHRINK) || !(seals &amp; F_SEAL_WRITE)) {
+            fprintf(stderr, "Security check failed: buffer is not sealed!\n");
+            exit(EXIT_FAILURE);
+        }
+
+        const char *view = mmap(NULL, SHM_SIZE, PROT_READ, MAP_SHARED, mfd, 0);
+        if (view == MAP_FAILED) { perror("mmap consumer"); exit(EXIT_FAILURE); }
+
+        printf("[Consumer] Zero-copy read (seals=0x%x): %s\n", seals, view);
+        munmap((void *)view, SHM_SIZE);
+        close(mfd);
+        close(sv[1]);
+        exit(EXIT_SUCCESS);
+    }
+
+    /* Producer: Create anonymous memfd -> write -> unmap -> seal -> send FD */
+    close(sv[1]);
+    int mfd = memfd_create("zero_copy_payload", MFD_CLOEXEC | MFD_ALLOW_SEALING);
+    if (mfd == -1) { perror("memfd_create"); exit(EXIT_FAILURE); }
+
+    if (ftruncate(mfd, SHM_SIZE) == -1) { perror("ftruncate"); exit(EXIT_FAILURE); }
+
+    char *buf = mmap(NULL, SHM_SIZE, PROT_READ | PROT_WRITE, MAP_SHARED, mfd, 0);
+    if (buf == MAP_FAILED) { perror("mmap producer"); exit(EXIT_FAILURE); }
+    snprintf(buf, SHM_SIZE, "Immutable tensor frame #4096 via sealed memfd_create!");
+
+    /* Mandatory: All writable MAP_SHARED mappings must be unmapped before F_SEAL_WRITE */
+    munmap(buf, SHM_SIZE);
+
+    if (fcntl(mfd, F_ADD_SEALS, F_SEAL_SHRINK | F_SEAL_GROW | F_SEAL_WRITE | F_SEAL_SEAL) == -1) {
+        perror("F_ADD_SEALS");
+        exit(EXIT_FAILURE);
+    }
+
+    send_fd(sv[0], mfd);
+    close(mfd);
+    close(sv[0]);
+    wait(NULL);
+    return 0;
+}</code></pre>
+
+          <!-- Code Panel 2: eventfd_epoll_demo.c -->
+          <pre id="panel-eventfd" class="hidden p-4 sm:p-6 overflow-x-auto text-xs sm:text-sm font-mono text-slate-200 leading-relaxed"><code>#include &lt;stdio.h&gt;
+#include &lt;stdlib.h&gt;
+#include &lt;stdint.h&gt;
+#include &lt;unistd.h&gt;
+#include &lt;sys/eventfd.h&gt;
+#include &lt;sys/epoll.h&gt;
+#include &lt;sys/wait.h&gt;
+
+int main(void) {
+    /* Allocate a single non-blocking, close-on-exec eventfd (8-byte kernel counter) */
+    int efd = eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
+    if (efd == -1) { perror("eventfd"); exit(EXIT_FAILURE); }
+
+    pid_t pid = fork();
+    if (pid == 0) {
+        /* Producer Child: Emit 3 event increments (kernel atomically sums counter) */
+        for (uint64_t i = 1; i &lt;= 3; i++) {
+            usleep(100000); /* 100ms simulated compute interval */
+            uint64_t inc = 1;
+            if (write(efd, &amp;inc, sizeof(uint64_t)) != sizeof(uint64_t)) {
+                perror("write eventfd");
+                exit(EXIT_FAILURE);
+            }
+            printf("[Producer] Signaled event #%lu\n", i);
+        }
+        close(efd);
+        exit(EXIT_SUCCESS);
+    }
+
+    /* Consumer Parent: Multiplex eventfd inside an epoll event loop */
+    int epfd = epoll_create1(EPOLL_CLOEXEC);
+    if (epfd == -1) { perror("epoll_create1"); exit(EXIT_FAILURE); }
+
+    struct epoll_event ev = { .events = EPOLLIN, .data.fd = efd };
+    if (epoll_ctl(epfd, EPOLL_CTL_ADD, efd, &amp;ev) == -1) {
+        perror("epoll_ctl");
+        exit(EXIT_FAILURE);
+    }
+
+    uint64_t total_events = 0;
+    struct epoll_event events[4];
+    while (total_events &lt; 3) {
+        int nfds = epoll_wait(epfd, events, 4, -1);
+        if (nfds &gt; 0 &amp;&amp; events[0].data.fd == efd) {
+            uint64_t count = 0;
+            /* Single 8-byte read() drains all accumulated signals and resets counter to 0 */
+            if (read(efd, &amp;count, sizeof(uint64_t)) == sizeof(uint64_t)) {
+                total_events += count;
+                printf("[Consumer] Woken by epoll! Drained count=%lu (total=%lu)\n",
+                       count, total_events);
+            }
+        }
+    }
+
+    close(epfd);
+    close(efd);
+    wait(NULL);
+    return 0;
+}</code></pre>
+        </div>
+      </section>
+
+      <!-- ===================================================================== -->
+      <!-- SECTION 4: Filterable Comparison Matrix & Hybrid Architecture         -->
+      <!-- ===================================================================== -->
+      <section id="sec-4" class="scroll-mt-24 space-y-8">
+        <div class="border-b border-slate-200 dark:border-slate-800 pb-4 flex flex-col md:flex-row md:items-end justify-between gap-4">
+          <div>
+            <span class="font-mono text-xs font-semibold text-sky-600 dark:text-sky-400 uppercase tracking-wider">Section 04</span>
+            <h2 class="text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white mt-1">
+              POSIX vs. Modern Linux Comparison Matrix &amp; Hybrid Blueprint
+            </h2>
+          </div>
+
+          <!-- Filter Buttons -->
+          <div class="flex flex-wrap gap-2" id="matrix-filters">
+            <button type="button" data-filter="all" class="matrix-filter-btn px-3 py-1.5 rounded-lg text-xs font-mono font-semibold bg-sky-500 text-slate-950 shadow-xs transition-colors cursor-pointer">
+              All Mechanisms
+            </button>
+            <button type="button" data-filter="zerocopy" class="matrix-filter-btn px-3 py-1.5 rounded-lg text-xs font-mono font-semibold bg-white dark:bg-[#111827] text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-800 hover:bg-slate-100 dark:hover:bg-[#1e293b] transition-colors cursor-pointer">
+              Zero-Copy Memory
+            </button>
+            <button type="button" data-filter="sync" class="matrix-filter-btn px-3 py-1.5 rounded-lg text-xs font-mono font-semibold bg-white dark:bg-[#111827] text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-800 hover:bg-slate-100 dark:hover:bg-[#1e293b] transition-colors cursor-pointer">
+              Sync &amp; Event Wakeup
+            </button>
+            <button type="button" data-filter="rpc" class="matrix-filter-btn px-3 py-1.5 rounded-lg text-xs font-mono font-semibold bg-white dark:bg-[#111827] text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-800 hover:bg-slate-100 dark:hover:bg-[#1e293b] transition-colors cursor-pointer">
+              Async Ring &amp; RPC
+            </button>
+          </div>
+        </div>
+
+        <!-- Filterable Comparison Matrix Table -->
+        <div class="rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 overflow-hidden shadow-xs">
+          <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse text-xs sm:text-sm">
+              <thead>
+                <tr class="bg-[#0b0f19] text-slate-200 font-mono text-xs uppercase border-b border-slate-800">
+                  <th class="py-3.5 px-4">Workload / Requirement</th>
+                  <th class="py-3.5 px-4">Standard POSIX Approach</th>
+                  <th class="py-3.5 px-4">Modern Linux Enhancement</th>
+                  <th class="py-3.5 px-4">Copy Count</th>
+                  <th class="py-3.5 px-4">Syscall Cost</th>
+                  <th class="py-3.5 px-4">Key Advantage</th>
+                </tr>
+              </thead>
+              <tbody id="matrix-tbody" class="divide-y divide-slate-200 dark:divide-slate-800">
+                <tr data-cat="zerocopy" class="hover:bg-slate-50 dark:hover:bg-[#1e293b]/50 transition-colors">
+                  <td class="py-3.5 px-4 font-semibold text-slate-900 dark:text-white">Large CPU Payload Sharing</td>
+                  <td class="py-3.5 px-4 font-mono text-slate-500">shm_open() + mmap()</td>
+                  <td class="py-3.5 px-4 font-mono font-semibold text-sky-600 dark:text-sky-400">memfd_create() + File Sealing</td>
+                  <td class="py-3.5 px-4"><span class="px-2 py-0.5 rounded font-mono text-xs bg-emerald-500/15 text-emerald-400">0 Copies</span></td>
+                  <td class="py-3.5 px-4 font-mono text-xs text-slate-600 dark:text-slate-300">0 post-mmap</td>
+                  <td class="py-3.5 px-4 text-slate-600 dark:text-slate-300">No <code>/dev/shm</code> clutter; kernel seals prevent <code>SIGBUS</code> &amp; TOCTOU</td>
+                </tr>
+                <tr data-cat="zerocopy" class="hover:bg-slate-50 dark:hover:bg-[#1e293b]/50 transition-colors">
+                  <td class="py-3.5 px-4 font-semibold text-slate-900 dark:text-white">Camera / GPU / NPU Pipelines</td>
+                  <td class="py-3.5 px-4 font-mono text-slate-500">shm_open() + PCIe memcpy</td>
+                  <td class="py-3.5 px-4 font-mono font-semibold text-emerald-600 dark:text-emerald-400">dma-buf + SCM_RIGHTS</td>
+                  <td class="py-3.5 px-4"><span class="px-2 py-0.5 rounded font-mono text-xs bg-emerald-500/15 text-emerald-400">0 CPU Copies</span></td>
+                  <td class="py-3.5 px-4 font-mono text-xs text-slate-600 dark:text-slate-300">1 FD pass</td>
+                  <td class="py-3.5 px-4 text-slate-600 dark:text-slate-300">Direct physical DMA sharing across V4L2, CUDA, and Vulkan</td>
+                </tr>
+                <tr data-cat="zerocopy" class="hover:bg-slate-50 dark:hover:bg-[#1e293b]/50 transition-colors">
+                  <td class="py-3.5 px-4 font-semibold text-slate-900 dark:text-white">HPC Intra-Node Tensor Copy</td>
+                  <td class="py-3.5 px-4 font-mono text-slate-500">AF_UNIX / pipe()</td>
+                  <td class="py-3.5 px-4 font-mono font-semibold text-amber-600 dark:text-amber-400">process_vm_readv() / writev()</td>
+                  <td class="py-3.5 px-4"><span class="px-2 py-0.5 rounded font-mono text-xs bg-amber-500/15 text-amber-400">1 Copy</span></td>
+                  <td class="py-3.5 px-4 font-mono text-xs text-slate-600 dark:text-slate-300">1 batched call</td>
+                  <td class="py-3.5 px-4 text-slate-600 dark:text-slate-300">Direct cross-address-space copy without kernel staging buffers</td>
+                </tr>
+                <tr data-cat="zerocopy" class="hover:bg-slate-50 dark:hover:bg-[#1e293b]/50 transition-colors">
+                  <td class="py-3.5 px-4 font-semibold text-slate-900 dark:text-white">Zero-Copy Stream Forwarding</td>
+                  <td class="py-3.5 px-4 font-mono text-slate-500">read() + write() loop</td>
+                  <td class="py-3.5 px-4 font-mono font-semibold text-sky-600 dark:text-sky-400">splice() / vmsplice()</td>
+                  <td class="py-3.5 px-4"><span class="px-2 py-0.5 rounded font-mono text-xs bg-emerald-500/15 text-emerald-400">0 Copies</span></td>
+                  <td class="py-3.5 px-4 font-mono text-xs text-slate-600 dark:text-slate-300">1 per chunk</td>
+                  <td class="py-3.5 px-4 text-slate-600 dark:text-slate-300">Remaps kernel <code>struct page</code> pointers directly into sockets</td>
+                </tr>
+                <tr data-cat="sync" class="hover:bg-slate-50 dark:hover:bg-[#1e293b]/50 transition-colors">
+                  <td class="py-3.5 px-4 font-semibold text-slate-900 dark:text-white">Cross-Process Mutex &amp; Rings</td>
+                  <td class="py-3.5 px-4 font-mono text-slate-500">sem_open() / System V sem</td>
+                  <td class="py-3.5 px-4 font-mono font-semibold text-emerald-600 dark:text-emerald-400">futex() / futex_waitv()</td>
+                  <td class="py-3.5 px-4"><span class="px-2 py-0.5 rounded font-mono text-xs bg-slate-500/15 text-slate-300">4B State</span></td>
+                  <td class="py-3.5 px-4 font-mono text-xs text-emerald-400 font-semibold">0 uncontended</td>
+                  <td class="py-3.5 px-4 text-slate-600 dark:text-slate-300">User-space CPU atomic fast-path (~10 ns); robust crash recovery</td>
+                </tr>
+                <tr data-cat="sync" class="hover:bg-slate-50 dark:hover:bg-[#1e293b]/50 transition-colors">
+                  <td class="py-3.5 px-4 font-semibold text-slate-900 dark:text-white">Event Loop Wakeup Signaling</td>
+                  <td class="py-3.5 px-4 font-mono text-slate-500">pipe() (Self-Pipe Trick)</td>
+                  <td class="py-3.5 px-4 font-mono font-semibold text-amber-600 dark:text-amber-400">eventfd() + epoll</td>
+                  <td class="py-3.5 px-4"><span class="px-2 py-0.5 rounded font-mono text-xs bg-slate-500/15 text-slate-300">8B Counter</span></td>
+                  <td class="py-3.5 px-4 font-mono text-xs text-slate-600 dark:text-slate-300">1 on empty&rarr;full</td>
+                  <td class="py-3.5 px-4 text-slate-600 dark:text-slate-300">1 FD &amp; 8 bytes (vs. 2 FDs &amp; 64 KB); coalesces burst signals</td>
+                </tr>
+                <tr data-cat="rpc" class="hover:bg-slate-50 dark:hover:bg-[#1e293b]/50 transition-colors">
+                  <td class="py-3.5 px-4 font-semibold text-slate-900 dark:text-white">High-Frequency Async Messaging</td>
+                  <td class="py-3.5 px-4 font-mono text-slate-500">mq_send() / mq_receive()</td>
+                  <td class="py-3.5 px-4 font-mono font-semibold text-violet-600 dark:text-violet-400">io_uring (MSG_RING + SQPOLL)</td>
+                  <td class="py-3.5 px-4"><span class="px-2 py-0.5 rounded font-mono text-xs bg-emerald-500/15 text-emerald-400">0 Copies</span></td>
+                  <td class="py-3.5 px-4 font-mono text-xs text-emerald-400 font-semibold">0 w/ SQPOLL</td>
+                  <td class="py-3.5 px-4 text-slate-600 dark:text-slate-300">Direct cross-ring CQE injection without KPTI context switches</td>
+                </tr>
+                <tr data-cat="rpc" class="hover:bg-slate-50 dark:hover:bg-[#1e293b]/50 transition-colors">
+                  <td class="py-3.5 px-4 font-semibold text-slate-900 dark:text-white">Authenticated Service RPC</td>
+                  <td class="py-3.5 px-4 font-mono text-slate-500">AF_UNIX + SO_PEERCRED</td>
+                  <td class="py-3.5 px-4 font-mono font-semibold text-sky-600 dark:text-sky-400">Linux Binder Driver</td>
+                  <td class="py-3.5 px-4"><span class="px-2 py-0.5 rounded font-mono text-xs bg-amber-500/15 text-amber-400">1 Copy</span></td>
+                  <td class="py-3.5 px-4 font-mono text-xs text-slate-600 dark:text-slate-300">1 ioctl()</td>
+                  <td class="py-3.5 px-4 text-slate-600 dark:text-slate-300">Single-copy kernel mmap pool with tamper-proof sender UID/PID</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- SVG Diagram: Production Three-Plane Hybrid Architecture -->
+        <div class="rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 p-6 sm:p-8 shadow-xs space-y-5">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <span class="font-mono text-xs font-bold text-emerald-500 uppercase tracking-wider">Production Reference Architecture</span>
+              <h3 class="text-xl font-bold text-slate-900 dark:text-white mt-0.5">
+                Production Three-Plane Hybrid Architecture
+              </h3>
+            </div>
+            <span class="font-mono text-xs px-3 py-1 rounded-full bg-slate-100 dark:bg-[#1e293b] text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
+              Used in ROS 2 Iceoryx, PipeWire &amp; HFT Engines
+            </span>
+          </div>
+
+          <p class="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
+            Rather than relying on a single IPC primitive, production robotics and AI systems combine three specialized planes so bulk data never touches the kernel while consumers sleep efficiently with zero busy-spinning:
+          </p>
+
+          <div class="rounded-xl bg-[#0b0f19] border border-slate-800 p-4 sm:p-6 overflow-x-auto">
+            <svg viewBox="0 0 880 310" class="w-full min-w-[700px] h-auto select-none" role="img" aria-label="Production Three-Plane Hybrid Architecture Diagram">
+              <!-- Left Column: Producer -->
+              <rect x="24" y="24" width="190" height="262" rx="12" fill="#111827" stroke="#334155" stroke-width="2" />
+              <text x="119" y="54" text-anchor="middle" fill="#f8fafc" font-family="Inter, sans-serif" font-size="14" font-weight="700">Producer Node</text>
+              <text x="119" y="74" text-anchor="middle" fill="#94a3b8" font-family="JetBrains Mono, monospace" font-size="11">(Sensor / Worker)</text>
+
+              <rect x="42" y="96" width="154" height="44" rx="8" fill="#0c4a6e" stroke="#38bdf8" stroke-width="1.5" />
+              <text x="119" y="122" text-anchor="middle" fill="#e0f2fe" font-family="JetBrains Mono, monospace" font-size="11" font-weight="600">1. In-Place Write</text>
+
+              <rect x="42" y="158" width="154" height="44" rx="8" fill="#064e3b" stroke="#10b981" stroke-width="1.5" />
+              <text x="119" y="184" text-anchor="middle" fill="#d1fae5" font-family="JetBrains Mono, monospace" font-size="11" font-weight="600">2. Atomic Push</text>
+
+              <rect x="42" y="220" width="154" height="44" rx="8" fill="#451a03" stroke="#f59e0b" stroke-width="1.5" />
+              <text x="119" y="246" text-anchor="middle" fill="#fef3c7" font-family="JetBrains Mono, monospace" font-size="11" font-weight="600">3. If Empty: Signal</text>
+
+              <!-- Right Column: Consumer -->
+              <rect x="666" y="24" width="190" height="262" rx="12" fill="#111827" stroke="#334155" stroke-width="2" />
+              <text x="761" y="54" text-anchor="middle" fill="#f8fafc" font-family="Inter, sans-serif" font-size="14" font-weight="700">Consumer Node</text>
+              <text x="761" y="74" text-anchor="middle" fill="#94a3b8" font-family="JetBrains Mono, monospace" font-size="11">(AI Inference / Sink)</text>
+
+              <rect x="684" y="96" width="154" height="44" rx="8" fill="#0c4a6e" stroke="#38bdf8" stroke-width="1.5" />
+              <text x="761" y="122" text-anchor="middle" fill="#e0f2fe" font-family="JetBrains Mono, monospace" font-size="11" font-weight="600">Zero-Copy Read</text>
+
+              <rect x="684" y="158" width="154" height="44" rx="8" fill="#064e3b" stroke="#10b981" stroke-width="1.5" />
+              <text x="761" y="184" text-anchor="middle" fill="#d1fae5" font-family="JetBrains Mono, monospace" font-size="11" font-weight="600">Atomic Pop Slot</text>
+
+              <rect x="684" y="220" width="154" height="44" rx="8" fill="#451a03" stroke="#f59e0b" stroke-width="1.5" />
+              <text x="761" y="246" text-anchor="middle" fill="#fef3c7" font-family="JetBrains Mono, monospace" font-size="11" font-weight="600">epoll_wait() Wake</text>
+
+              <!-- Center Plane 1: Data Plane -->
+              <rect x="275" y="84" width="330" height="62" rx="10" fill="#1e293b" stroke="#38bdf8" stroke-width="2" />
+              <text x="440" y="109" text-anchor="middle" fill="#38bdf8" font-family="JetBrains Mono, monospace" font-size="12" font-weight="700">PLANE 1: DATA PLANE (0× CPU Copy)</text>
+              <text x="440" y="130" text-anchor="middle" fill="#cbd5e1" font-family="JetBrains Mono, monospace" font-size="11">Sealed memfd_create() / dma-buf Slot Pool</text>
+              <line x1="196" y1="118" x2="270" y2="118" stroke="#38bdf8" stroke-width="2.5" class="animate-flow" marker-end="url(#arrow-sky)" />
+              <line x1="605" y1="118" x2="679" y2="118" stroke="#38bdf8" stroke-width="2.5" class="animate-flow" marker-end="url(#arrow-sky)" />
+
+              <!-- Center Plane 2: Control Plane -->
+              <rect x="275" y="154" width="330" height="56" rx="10" fill="#1e293b" stroke="#10b981" stroke-width="2" />
+              <text x="440" y="177" text-anchor="middle" fill="#10b981" font-family="JetBrains Mono, monospace" font-size="12" font-weight="700">PLANE 2: CONTROL PLANE (0× Syscall)</text>
+              <text x="440" y="197" text-anchor="middle" fill="#cbd5e1" font-family="JetBrains Mono, monospace" font-size="11">Lock-Free SPSC/MPMC Ring + futex() State</text>
+              <line x1="196" y1="180" x2="270" y2="180" stroke="#10b981" stroke-width="2.5" class="animate-flow" marker-end="url(#arrow-emerald)" />
+              <line x1="605" y1="180" x2="679" y2="180" stroke="#10b981" stroke-width="2.5" class="animate-flow" marker-end="url(#arrow-emerald)" />
+
+              <!-- Center Plane 3: Wakeup Plane -->
+              <rect x="275" y="218" width="330" height="56" rx="10" fill="#1e293b" stroke="#f59e0b" stroke-width="2" />
+              <text x="440" y="241" text-anchor="middle" fill="#f59e0b" font-family="JetBrains Mono, monospace" font-size="12" font-weight="700">PLANE 3: WAKEUP PLANE (1 FD / 8 Bytes)</text>
+              <text x="440" y="261" text-anchor="middle" fill="#cbd5e1" font-family="JetBrains Mono, monospace" font-size="11">eventfd(EFD_NONBLOCK) + epoll Event Loop</text>
+              <line x1="196" y1="242" x2="270" y2="242" stroke="#f59e0b" stroke-width="2.5" class="animate-flow" marker-end="url(#arrow-amber)" />
+              <line x1="605" y1="242" x2="679" y2="242" stroke="#f59e0b" stroke-width="2.5" class="animate-flow" marker-end="url(#arrow-amber)" />
+            </svg>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===================================================================== -->
+      <!-- SECTION 5: Interactive IPC Architecture Decision Assistant            -->
+      <!-- ===================================================================== -->
+      <section id="sec-5" class="scroll-mt-24 space-y-6">
+        <div class="border-b border-slate-200 dark:border-slate-800 pb-4">
+          <span class="font-mono text-xs font-semibold text-sky-600 dark:text-sky-400 uppercase tracking-wider">Section 05</span>
+          <h2 class="text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white mt-1">
+            Interactive IPC Architecture Decision Assistant
+          </h2>
+          <p class="text-slate-600 dark:text-slate-400 mt-2 text-sm sm:text-base">
+            Configure your four systems engineering constraints below to synthesize the optimal IPC stack, data-flow topology, mandatory security flags, and deployment caveats.
+          </p>
+        </div>
+
+        <div class="rounded-2xl bg-white dark:bg-[#111827] border-2 border-sky-500/30 p-6 sm:p-8 shadow-sm space-y-6">
+          <!-- Interactive Pill Selectors for 4 Engineering Constraints -->
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+            <!-- Constraint 1: OS Portability -->
+            <div class="space-y-2">
+              <span class="block text-xs font-mono font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">1. OS Portability</span>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2" data-constraint="os">
+                <button type="button" data-val="linux" class="advisor-pill p-3 rounded-xl border text-left text-xs font-semibold transition-all cursor-pointer">
+                  Linux-Only (Max Performance)
+                </button>
+                <button type="button" data-val="posix" class="advisor-pill p-3 rounded-xl border text-left text-xs font-semibold transition-all cursor-pointer">
+                  Cross-Platform POSIX (Linux / macOS / BSD)
+                </button>
+              </div>
+            </div>
+
+            <!-- Constraint 2: Payload Size -->
+            <div class="space-y-2">
+              <span class="block text-xs font-mono font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">2. Payload Size</span>
+              <div class="grid grid-cols-1 sm:grid-cols-3 gap-2" data-constraint="size">
+                <button type="button" data-val="tiny" class="advisor-pill p-3 rounded-xl border text-left text-xs font-semibold transition-all cursor-pointer">
+                  Tiny Counters / Signals (&lt; 64 B)
+                </button>
+                <button type="button" data-val="medium" class="advisor-pill p-3 rounded-xl border text-left text-xs font-semibold transition-all cursor-pointer">
+                  Control Messages (&le; 4 KB)
+                </button>
+                <button type="button" data-val="large" class="advisor-pill p-3 rounded-xl border text-left text-xs font-semibold transition-all cursor-pointer">
+                  Large Tensors / Frames (&gt; 1 MB)
+                </button>
+              </div>
+            </div>
+
+            <!-- Constraint 3: Hardware Target -->
+            <div class="space-y-2">
+              <span class="block text-xs font-mono font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">3. Hardware Target</span>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2" data-constraint="hw">
+                <button type="button" data-val="cpu" class="advisor-pill p-3 rounded-xl border text-left text-xs font-semibold transition-all cursor-pointer">
+                  CPU Processes Only
+                </button>
+                <button type="button" data-val="gpu" class="advisor-pill p-3 rounded-xl border text-left text-xs font-semibold transition-all cursor-pointer">
+                  GPU / NPU / Camera Sensors
+                </button>
+              </div>
+            </div>
+
+            <!-- Constraint 4: Trust Boundary -->
+            <div class="space-y-2">
+              <span class="block text-xs font-mono font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">4. Trust Boundary</span>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2" data-constraint="trust">
+                <button type="button" data-val="trusted" class="advisor-pill p-3 rounded-xl border text-left text-xs font-semibold transition-all cursor-pointer">
+                  Mutually Trusted Processes
+                </button>
+                <button type="button" data-val="untrusted" class="advisor-pill p-3 rounded-xl border text-left text-xs font-semibold transition-all cursor-pointer">
+                  Untrusted / Sandboxed Consumer
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Real-Time Architecture Recommendation Output Card -->
+          <div id="decision-output" class="rounded-xl bg-[#0b0f19] border border-slate-800 p-5 sm:p-6 text-slate-200 space-y-4">
+            <!-- Populated dynamically via JavaScript -->
+          </div>
+        </div>
+      </section>
+
+      <!-- Footer -->
+      <footer class="pt-6 pb-12 border-t border-slate-200 dark:border-slate-800 text-xs text-slate-500 dark:text-slate-400 flex flex-col sm:flex-row items-center justify-between gap-2">
+        <span>Modern Linux IPC Performance Enhancements: Beyond Standard POSIX</span>
+        <span class="font-mono">Systems Engineering &amp; Kernel Architecture Reference</span>
+      </footer>
+
+    </main>
+  </div>
+
+  <!-- Non-blocking Toast Notification -->
+  <div id="toast-banner" role="status" aria-live="polite" class="fixed bottom-5 right-5 z-50 px-4 py-2.5 rounded-xl bg-slate-900 dark:bg-sky-500 text-white dark:text-slate-950 text-xs font-mono font-semibold shadow-lg border border-slate-700 dark:border-sky-300 transform translate-y-20 opacity-0 transition-all duration-200 pointer-events-none">
+    Source code copied to clipboard
+  </div>
+
+  <script>
+    document.addEventListener('DOMContentLoaded', () => {
+      /* --------------------------------------------------------------------
+       * 1. Dark / Light Theme Toggle (Defaults to Sleek Dark Mode)
+       * -------------------------------------------------------------------- */
+      const htmlEl = document.documentElement;
+      const themeToggleBtn = document.getElementById('theme-toggle');
+
+      themeToggleBtn.addEventListener('click', () => {
+        htmlEl.classList.toggle('dark');
+      });
+
+      /* --------------------------------------------------------------------
+       * 2. Mobile Drawer Navigation
+       * -------------------------------------------------------------------- */
+      const mobileMenuBtn = document.getElementById('mobile-menu-btn');
+      const mobileCloseBtn = document.getElementById('mobile-close-btn');
+      const mobileBackdrop = document.getElementById('mobile-backdrop');
+      const sidebarDrawer = document.getElementById('sidebar-drawer');
+
+      function openDrawer() {
+        sidebarDrawer.classList.remove('-translate-x-full');
+        mobileBackdrop.classList.remove('hidden');
+      }
+
+      function closeDrawer() {
+        sidebarDrawer.classList.add('-translate-x-full');
+        mobileBackdrop.classList.add('hidden');
+      }
+
+      mobileMenuBtn.addEventListener('click', openDrawer);
+      mobileCloseBtn.addEventListener('click', closeDrawer);
+      mobileBackdrop.addEventListener('click', closeDrawer);
+
+      document.querySelectorAll('.nav-link').forEach((link) => {
+        link.addEventListener('click', () => {
+          if (window.innerWidth < 1024) closeDrawer();
+        });
+      });
+
+      /* --------------------------------------------------------------------
+       * 3. Scroll-Spy & Reading Progress Bar
+       * -------------------------------------------------------------------- */
+      const progressBar = document.getElementById('reading-progress');
+      const navLinks = Array.from(document.querySelectorAll('.nav-link'));
+      const sections = navLinks
+        .map((link) => document.querySelector(link.getAttribute('href')))
+        .filter(Boolean);
+
+      function updateScrollUI() {
+        const scrollTop = window.scrollY;
+        const docHeight = document.documentElement.scrollHeight - window.innerHeight;
+        const pct = docHeight > 0 ? Math.min(100, Math.max(0, (scrollTop / docHeight) * 100)) : 0;
+        progressBar.style.width = `${pct}%`;
+
+        let currentId = sections[0]?.id || '';
+        const offset = 150;
+        for (const sec of sections) {
+          if (sec.offsetTop - offset <= scrollTop) {
+            currentId = sec.id;
+          }
+        }
+
+        navLinks.forEach((link) => {
+          const isMatch = link.getAttribute('href') === `#${currentId}`;
+          link.classList.toggle('active', isMatch);
+        });
+      }
+
+      window.addEventListener('scroll', updateScrollUI, { passive: true });
+      updateScrollUI();
+
+      /* --------------------------------------------------------------------
+       * 4. Interactive Data-Path & Copy-Count Visualizer (Section 2)
+       * -------------------------------------------------------------------- */
+      const vizData = {
+        posix: {
+          copies: '2× CPU Copies',
+          copyColor: 'text-rose-400',
+          syscalls: '2+ Syscalls (write + read)',
+          cacheImpact: 'High L1/L2/L3 Cache Pollution',
+          security: 'PIPE_BUF (4KB) atomicity; manual unlink',
+          useCase: 'Shell pipelines, small control RPC',
+          procABuf: 'User Buffer A (Private Heap)',
+          procBBuf: 'User Buffer B (Private Heap)',
+          kernelTitle: 'Kernel Ring Buffer (pipe / sk_buff)',
+          kernelSub: 'Intermediate Kernel Staging Memory (64 KB)',
+          kernelStroke: '#f43f5e',
+          physLabel: 'Physical RAM: 3 Distinct Buffer Copies (User A + Kernel + User B)',
+          physStroke: '#334155',
+          svgPaths: `
+            <path d="M 158 104 L 158 205 L 295 205" fill="none" stroke="#f43f5e" stroke-width="3" class="animate-flow" marker-end="url(#arrow-rose)" />
+            <rect x="166" y="160" width="126" height="22" rx="4" fill="#4c0519" stroke="#f43f5e" stroke-width="1" />
+            <text x="229" y="175" text-anchor="middle" fill="#fda4af" font-family="JetBrains Mono, monospace" font-size="10" font-weight="600">Copy #1: copy_from_user</text>
+
+            <path d="M 585 205 L 721 205 L 721 104" fill="none" stroke="#f43f5e" stroke-width="3" class="animate-flow" marker-end="url(#arrow-rose)" />
+            <rect x="588" y="160" width="126" height="22" rx="4" fill="#4c0519" stroke="#f43f5e" stroke-width="1" />
+            <text x="651" y="175" text-anchor="middle" fill="#fda4af" font-family="JetBrains Mono, monospace" font-size="10" font-weight="600">Copy #2: copy_to_user</text>
+          `,
+          explanation: `
+            <p><strong class="text-rose-400">Data-Path Walkthrough (Standard POSIX Pipe / Socket):</strong> Process A invokes <code>write()</code>, trapping into Ring 0 where the CPU executes <code>copy_from_user()</code> into a kernel <code>pipe_buffer</code> or <code>sk_buff</code>. Process B then invokes <code>read()</code>, trapping again to execute <code>copy_to_user()</code> into its private buffer.</p>
+            <p><strong>Architectural Cost:</strong> Transferring 1 GB consumes 2 GB of DRAM bus bandwidth, evicts hot application cache lines, and pays dual KPTI/Spectre context-switch overhead.</p>
+          `
+        },
+        cma: {
+          copies: '1× CPU Copy',
+          copyColor: 'text-amber-400',
+          syscalls: '1 Syscall (process_vm_readv / ioctl)',
+          cacheImpact: 'Moderate (No Kernel Staging Buffer)',
+          security: 'PTRACE_MODE_ATTACH / Binder UID',
+          useCase: 'HPC OpenMPI / Authenticated Service RPC',
+          procABuf: 'User Buffer A (Source VMA)',
+          procBBuf: 'User Buffer B (Target / Binder Pool)',
+          kernelTitle: 'Page Table Walker / Binder VMA',
+          kernelSub: 'Direct Cross-VMA Copy (No Intermediate Ring Buffer)',
+          kernelStroke: '#f59e0b',
+          physLabel: 'Physical RAM: Single Kernel-Mediated Copy Between Process Page Frames',
+          physStroke: '#f59e0b',
+          svgPaths: `
+            <path d="M 261 84 L 440 190 L 619 84" fill="none" stroke="#f59e0b" stroke-width="3" class="animate-flow" marker-end="url(#arrow-amber)" />
+            <rect x="335" y="106" width="210" height="24" rx="5" fill="#451a03" stroke="#f59e0b" stroke-width="1" />
+            <text x="440" y="122" text-anchor="middle" fill="#fcd34d" font-family="JetBrains Mono, monospace" font-size="11" font-weight="600">1× Direct Cross-VMA Copy</text>
+          `,
+          explanation: `
+            <p><strong class="text-amber-400">Data-Path Walkthrough (process_vm_readv / Linux Binder):</strong> The kernel pins Process A's source pages via <code>get_user_pages_remote()</code> and copies directly into Process B's virtual memory (or Binder's pre-<code>mmap()</code>'d receiver pool), <strong>eliminating intermediate kernel buffer allocation and the second copy</strong>.</p>
+            <p><strong>Security &amp; Isolation:</strong> <code>process_vm_readv()</code> enforces same-UID ptrace checks, while Linux Binder injects kernel-verified <code>sender_pid</code> and <code>sender_euid</code> credentials.</p>
+          `
+        },
+        memfd: {
+          copies: '0× CPU Copies',
+          copyColor: 'text-emerald-400',
+          syscalls: '0 Syscalls (futex Fast Path)',
+          cacheImpact: 'Optimal (Shared Physical Cache Lines)',
+          security: 'F_SEAL_SHRINK | F_SEAL_WRITE (No SIGBUS)',
+          useCase: 'Wayland, PipeWire, Chromium, ROS 2',
+          procABuf: 'mmap(memfd) [PROT_READ|WRITE]',
+          procBBuf: 'mmap(memfd) [PROT_READ + Sealed]',
+          kernelTitle: 'Shared MMU Page Tables + futex',
+          kernelSub: 'Both Virtual Spaces Map Identical Physical Pages',
+          kernelStroke: '#10b981',
+          physLabel: 'Shared Physical RAM Frames (Locked via fcntl F_ADD_SEALS)',
+          physStroke: '#10b981',
+          svgPaths: `
+            <path d="M 158 104 L 158 287 L 235 287" fill="none" stroke="#10b981" stroke-width="2.5" stroke-dasharray="4 3" />
+            <path d="M 645 287 L 721 287 L 721 104" fill="none" stroke="#10b981" stroke-width="2.5" stroke-dasharray="4 3" />
+            <path d="M 261 84 L 619 84" fill="none" stroke="#10b981" stroke-width="3" class="animate-flow" marker-end="url(#arrow-emerald)" />
+            <rect x="320" y="68" width="240" height="24" rx="5" fill="#064e3b" stroke="#10b981" stroke-width="1" />
+            <text x="440" y="84" text-anchor="middle" fill="#6ee7b7" font-family="JetBrains Mono, monospace" font-size="11" font-weight="600">0× Copy: Atomic Slot + futex</text>
+          `,
+          explanation: `
+            <p><strong class="text-emerald-400">Data-Path Walkthrough (memfd_create + File Sealing):</strong> Both processes map the exact same anonymous physical RAM pages into their user-space page tables. Once Process A finishes writing and applies <code>F_SEAL_SHRINK | F_SEAL_WRITE</code>, Process B reads the payload in-place in $O(1)$ constant time.</p>
+            <p><strong>Zero-Syscall Synchronization:</strong> Paired with a shared 32-bit <code>futex</code> word, uncontended slot handoffs complete in ~10 ns without entering the kernel.</p>
+          `
+        },
+        dmabuf: {
+          copies: '0× CPU Copies',
+          copyColor: 'text-sky-400',
+          syscalls: '1 FD Pass (SCM_RIGHTS)',
+          cacheImpact: 'Zero CPU Touch (Bypasses CPU Cache)',
+          security: 'FD Refcounting + dma_fence Sync',
+          useCase: 'V4L2 Camera -> CUDA / Vulkan AI Pipelines',
+          procABuf: 'V4L2 Camera Process (DMA Exporter)',
+          procBBuf: 'CUDA / Vulkan AI Node (DMA Importer)',
+          kernelTitle: 'struct dma_buf + SCM_RIGHTS FD Transfer',
+          kernelSub: 'Passes 4-Byte Capability FD Only (Zero Payload Touch)',
+          kernelStroke: '#38bdf8',
+          physLabel: 'Hardware DMA Engine: Camera ISP -> Physical VRAM/DRAM -> GPU Tensor Core',
+          physStroke: '#38bdf8',
+          svgPaths: `
+            <path d="M 261 84 L 619 84" fill="none" stroke="#38bdf8" stroke-width="2" class="animate-flow" marker-end="url(#arrow-sky)" />
+            <rect x="335" y="68" width="210" height="22" rx="4" fill="#0c4a6e" stroke="#38bdf8" stroke-width="1" />
+            <text x="440" y="83" text-anchor="middle" fill="#7dd3fc" font-family="JetBrains Mono, monospace" font-size="10" font-weight="600">Control: Pass dma-buf FD Only</text>
+
+            <path d="M 120 287 L 235 287" fill="none" stroke="#38bdf8" stroke-width="3.5" class="animate-flow" marker-end="url(#arrow-sky)" />
+            <text x="112" y="282" text-anchor="end" fill="#38bdf8" font-family="JetBrains Mono, monospace" font-size="11" font-weight="700">Camera DMA</text>
+
+            <path d="M 645 287 L 760 287" fill="none" stroke="#38bdf8" stroke-width="3.5" class="animate-flow" marker-end="url(#arrow-sky)" />
+            <text x="768" y="282" text-anchor="start" fill="#38bdf8" font-family="JetBrains Mono, monospace" font-size="11" font-weight="700">GPU / NPU</text>
+          `,
+          explanation: `
+            <p><strong class="text-sky-400">Data-Path Walkthrough (dma-buf Hardware Sharing):</strong> The V4L2 camera driver writes frames directly into physical DMA memory and exports a <code>dma-buf</code> FD. Process A passes that 4-byte FD over <code>AF_UNIX</code> (<code>SCM_RIGHTS</code>) to Process B, which imports the scatter-gather table directly into CUDA or Vulkan.</p>
+            <p><strong>Hardware Line-Rate Throughput:</strong> The host CPU never touches a single pixel byte, eliminating PCIe staging copies and freeing CPU cores for control logic.</p>
+          `
+        }
+      };
+
+      const vizTabs = document.querySelectorAll('.viz-tab');
+      const vizMetricsEl = document.getElementById('viz-metrics');
+      const vizExplanationEl = document.getElementById('viz-explanation');
+      const svgPathsEl = document.getElementById('svg-dynamic-paths');
+      const procALabel = document.getElementById('proc-a-label');
+      const procBLabel = document.getElementById('proc-b-label');
+      const kernelBox = document.getElementById('kernel-box');
+      const kernelTitle = document.getElementById('kernel-title');
+      const kernelSub = document.getElementById('kernel-sub');
+      const physBox = document.getElementById('phys-box');
+      const physLabel = document.getElementById('phys-label');
+
+      function selectVizMode(modeKey) {
+        const d = vizData[modeKey];
+        if (!d) return;
+
+        vizTabs.forEach((btn) => {
+          const active = btn.dataset.mode === modeKey;
+          btn.classList.toggle('border-sky-500', active);
+          btn.classList.toggle('bg-sky-500/10', active);
+          btn.classList.toggle('border-slate-200', !active);
+          btn.classList.toggle('dark:border-slate-800', !active);
+        });
+
+        procALabel.textContent = d.procABuf;
+        procBLabel.textContent = d.procBBuf;
+        kernelTitle.textContent = d.kernelTitle;
+        kernelSub.textContent = d.kernelSub;
+        kernelBox.setAttribute('stroke', d.kernelStroke);
+        physLabel.textContent = d.physLabel;
+        physBox.setAttribute('stroke', d.physStroke);
+        svgPathsEl.innerHTML = d.svgPaths;
+
+        vizMetricsEl.innerHTML = `
+          <div class="p-3.5 rounded-xl bg-slate-50 dark:bg-[#0b0f19] border border-slate-200 dark:border-slate-800">
+            <span class="text-[11px] font-mono uppercase text-slate-400 block">Memory Copies</span>
+            <span class="font-mono font-bold text-sm ${d.copyColor} mt-1 block">${d.copies}</span>
+          </div>
+          <div class="p-3.5 rounded-xl bg-slate-50 dark:bg-[#0b0f19] border border-slate-200 dark:border-slate-800">
+            <span class="text-[11px] font-mono uppercase text-slate-400 block">Syscalls per Transfer</span>
+            <span class="font-mono font-semibold text-xs text-slate-800 dark:text-slate-200 mt-1 block">${d.syscalls}</span>
+          </div>
+          <div class="p-3.5 rounded-xl bg-slate-50 dark:bg-[#0b0f19] border border-slate-200 dark:border-slate-800">
+            <span class="text-[11px] font-mono uppercase text-slate-400 block">CPU Cache Impact</span>
+            <span class="font-semibold text-xs text-slate-800 dark:text-slate-200 mt-1 block">${d.cacheImpact}</span>
+          </div>
+          <div class="p-3.5 rounded-xl bg-slate-50 dark:bg-[#0b0f19] border border-slate-200 dark:border-slate-800">
+            <span class="text-[11px] font-mono uppercase text-slate-400 block">Security Guarantee</span>
+            <span class="font-mono text-xs text-slate-800 dark:text-slate-200 mt-1 block">${d.security}</span>
+          </div>
+          <div class="p-3.5 rounded-xl bg-slate-50 dark:bg-[#0b0f19] border border-slate-200 dark:border-slate-800">
+            <span class="text-[11px] font-mono uppercase text-slate-400 block">Primary Use Case</span>
+            <span class="font-semibold text-xs text-slate-800 dark:text-slate-200 mt-1 block">${d.useCase}</span>
+          </div>
+        `;
+
+        vizExplanationEl.innerHTML = d.explanation;
+      }
+
+      vizTabs.forEach((btn) => {
+        btn.addEventListener('click', () => selectVizMode(btn.dataset.mode));
+      });
+      selectVizMode('posix');
+
+      /* --------------------------------------------------------------------
+       * 5. Interactive Tabbed C Code Viewer (Section 3)
+       * -------------------------------------------------------------------- */
+      const codeTabBtns = document.querySelectorAll('.code-tab-btn');
+      const panelMemfd = document.getElementById('panel-memfd');
+      const panelEventfd = document.getElementById('panel-eventfd');
+      const compileCmdText = document.getElementById('compile-cmd-text');
+      const codeDescBadge = document.getElementById('code-desc-badge');
+      const copyActiveCodeBtn = document.getElementById('copy-active-code-btn');
+      const copyBtnLabel = document.getElementById('copy-btn-label');
+
+      let activeCodeTab = 'memfd';
+
+      codeTabBtns.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          activeCodeTab = btn.dataset.codeTab;
+          codeTabBtns.forEach((b) => {
+            const isSelected = b.dataset.codeTab === activeCodeTab;
+            b.className = isSelected
+              ? 'code-tab-btn px-3.5 py-1.5 rounded-lg font-mono text-xs font-semibold bg-sky-500 text-slate-950 transition-colors cursor-pointer'
+              : 'code-tab-btn px-3.5 py-1.5 rounded-lg font-mono text-xs font-semibold bg-slate-800 text-slate-300 hover:text-white transition-colors cursor-pointer';
+          });
+
+          if (activeCodeTab === 'memfd') {
+            panelMemfd.classList.remove('hidden');
+            panelEventfd.classList.add('hidden');
+            compileCmdText.textContent = 'gcc -O2 -Wall -Wextra memfd_seal_scm.c -o memfd_seal_scm && ./memfd_seal_scm';
+            codeDescBadge.textContent = 'Anonymous Sealed Memory + SCM_RIGHTS FD Passing';
+          } else {
+            panelMemfd.classList.add('hidden');
+            panelEventfd.classList.remove('hidden');
+            compileCmdText.textContent = 'gcc -O2 -Wall -Wextra eventfd_epoll_demo.c -o eventfd_epoll_demo && ./eventfd_epoll_demo';
+            codeDescBadge.textContent = '8-Byte Counter Notification + epoll Multiplexing';
+          }
+        });
+      });
+
+      copyActiveCodeBtn.addEventListener('click', () => {
+        const targetPre = activeCodeTab === 'memfd' ? panelMemfd : panelEventfd;
+        const textToCopy = targetPre.textContent;
+
+        const tempArea = document.createElement('textarea');
+        tempArea.value = textToCopy;
+        tempArea.style.position = 'fixed';
+        tempArea.style.left = '-9999px';
+        tempArea.style.top = '0';
+        document.body.appendChild(tempArea);
+        tempArea.focus();
+        tempArea.select();
+
+        let ok = false;
+        try {
+          ok = document.execCommand('copy');
+        } catch (e) {
+          ok = false;
+        }
+        document.body.removeChild(tempArea);
+
+        if (ok) {
+          copyBtnLabel.textContent = 'Copied!';
+          const toast = document.getElementById('toast-banner');
+          toast.classList.remove('translate-y-20', 'opacity-0');
+          setTimeout(() => {
+            copyBtnLabel.textContent = 'Copy Source';
+            toast.classList.add('translate-y-20', 'opacity-0');
+          }, 2000);
+        }
+      });
+
+      /* --------------------------------------------------------------------
+       * 6. Filterable POSIX vs. Modern Linux Comparison Matrix (Section 4)
+       * -------------------------------------------------------------------- */
+      const filterBtns = document.querySelectorAll('.matrix-filter-btn');
+      const matrixRows = document.querySelectorAll('#matrix-tbody tr');
+
+      filterBtns.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const cat = btn.dataset.filter;
+          filterBtns.forEach((b) => {
+            const isSel = b === btn;
+            b.className = isSel
+              ? 'matrix-filter-btn px-3 py-1.5 rounded-lg text-xs font-mono font-semibold bg-sky-500 text-slate-950 shadow-xs transition-colors cursor-pointer'
+              : 'matrix-filter-btn px-3 py-1.5 rounded-lg text-xs font-mono font-semibold bg-white dark:bg-[#111827] text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-800 hover:bg-slate-100 dark:hover:bg-[#1e293b] transition-colors cursor-pointer';
+          });
+
+          matrixRows.forEach((row) => {
+            if (cat === 'all' || row.dataset.cat === cat) {
+              row.classList.remove('hidden');
+            } else {
+              row.classList.add('hidden');
+            }
+          });
+        });
+      });
+
+      /* --------------------------------------------------------------------
+       * 7. Interactive IPC Architecture Decision Assistant (Section 5)
+       * -------------------------------------------------------------------- */
+      const advisorState = {
+        os: 'linux',
+        size: 'large',
+        hw: 'cpu',
+        trust: 'trusted'
+      };
+
+      const advisorOutput = document.getElementById('decision-output');
+
+      function renderAdvisorPills() {
+        document.querySelectorAll('[data-constraint]').forEach((group) => {
+          const key = group.dataset.constraint;
+          group.querySelectorAll('.advisor-pill').forEach((pill) => {
+            const active = advisorState[key] === pill.dataset.val;
+            pill.classList.toggle('border-sky-500', active);
+            pill.classList.toggle('bg-sky-500/15', active);
+            pill.classList.toggle('text-sky-700', active);
+            pill.classList.toggle('dark:text-sky-300', active);
+            pill.classList.toggle('border-slate-200', !active);
+            pill.classList.toggle('dark:border-slate-800', !active);
+            pill.classList.toggle('bg-slate-50', !active);
+            pill.classList.toggle('dark:bg-[#0b0f19]', !active);
+            pill.classList.toggle('text-slate-600', !active);
+            pill.classList.toggle('dark:text-slate-400', !active);
+          });
+        });
+      }
+
+      function updateAdvisorOutput() {
+        const { os, size, hw, trust } = advisorState;
+        let stackTitle = '';
+        let badge = '';
+        let apis = [];
+        let dataFlow = '';
+        let secFlags = [];
+        let caveats = '';
+
+        if (os === 'posix') {
+          if (size === 'large') {
+            stackTitle = 'POSIX Shared Memory + Named Semaphores (shm_open + mmap + sem_open)';
+            badge = 'Cross-Platform Zero-Copy';
+            apis = ['shm_open()', 'ftruncate()', 'mmap(MAP_SHARED)', 'sem_open()'];
+            dataFlow = 'Producer sizes a named /dev/shm region via ftruncate(), maps it with MAP_SHARED, writes bulk payloads in-place, and coordinates slot ownership via POSIX semaphores or PTHREAD_PROCESS_SHARED mutexes.';
+            secFlags = ['O_CREAT | O_EXCL', 'O_CLOEXEC', '0600 file mode'];
+            caveats = 'POSIX shm_open() does not support kernel File Sealing—never allow an untrusted producer to shrink an active mapping via ftruncate() or readers will crash with SIGBUS, and always ensure shm_unlink() runs on cleanup.';
+          } else {
+            stackTitle = 'Unix Domain Sockets (AF_UNIX) + pselect() / poll()';
+            badge = 'Portable Structured IPC';
+            apis = ['socket(AF_UNIX, SOCK_STREAM)', 'pselect()', 'getpeereid() / SO_PEERCRED'];
+            dataFlow = 'Processes exchange length-prefixed control frames over a bidirectional local stream socket, using pselect() to atomically unmask and handle termination signals without TOCTOU wakeup deadlocks.';
+            secFlags = ['SOCK_CLOEXEC (where supported)', 'FD_CLOEXEC via fcntl()', '0700 parent directory'];
+            caveats = 'Incurs 2× user-kernel memory copies per message; keep payloads small (<= 4 KB) and unlink stale socket paths before bind().';
+          }
+        } else {
+          // Linux-Only Max Performance
+          if (hw === 'gpu') {
+            stackTitle = 'dma-buf Hardware Buffer Sharing + AF_UNIX (SCM_RIGHTS) + eventfd';
+            badge = '0× CPU Copy · Hardware Direct';
+            apis = ['VIDIOC_EXPBUF / Vulkan External Memory', 'sendmsg(SCM_RIGHTS)', 'eventfd(EFD_CLOEXEC)', 'dma_fence'];
+            dataFlow = 'Hardware DMA engines (V4L2 camera ISP or GPU) write frames directly into physical VRAM/DRAM exported as a dma-buf FD. Processes pass only the 4-byte FD via SCM_RIGHTS and synchronize completion via dma_fence / eventfd.';
+            secFlags = ['SOCK_CLOEXEC', 'EFD_CLOEXEC', 'SO_PEERCRED verification'];
+            caveats = 'Requires matching device driver DMA heap alignment and explicit cache-coherency synchronization (DMA_BUF_IOCTL_SYNC) if the CPU ever inspects buffer metadata.';
+          } else if (size === 'large') {
+            stackTitle = 'Three-Plane Zero-Copy Stack: memfd_create + futex Ring + eventfd';
+            badge = '0× Copy · 0× Syscall Fast Path';
+            apis = ['memfd_create(MFD_ALLOW_SEALING)', 'fcntl(F_ADD_SEALS)', 'futex() SPSC/MPMC Ring', 'eventfd() + epoll'];
+            dataFlow = 'Producers write >1 MB tensors directly into pre-allocated memfd slots, seal them against truncation/mutation, publish slot indices via a lock-free futex ring in user space, and trigger eventfd only when transitioning from empty to non-empty.';
+            secFlags = ['MFD_CLOEXEC | MFD_ALLOW_SEALING', 'F_SEAL_SHRINK | F_SEAL_WRITE | F_SEAL_SEAL', 'EFD_NONBLOCK | EFD_CLOEXEC'];
+            caveats = trust === 'untrusted'
+              ? 'Unmap writable producer mappings before calling F_SEAL_WRITE, and verify seals via fcntl(F_GET_SEALS) in the consumer. Fully compatible with default Docker/Kubernetes seccomp profiles.'
+              : 'Pre-allocate a fixed-slot memfd pool at startup to amortize mmap() and page-fault setup overhead.';
+          } else if (size === 'tiny') {
+            stackTitle = 'eventfd() + epoll (or Shared-Memory Atomic futex Word)';
+            badge = '1 FD / 8 Bytes · Ultra-Low Overhead';
+            apis = ['eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC)', 'epoll_create1(EPOLL_CLOEXEC)', 'signalfd(SFD_CLOEXEC)'];
+            dataFlow = 'Producers write an 8-byte uint64_t increment into eventfd; the kernel atomically accumulates bursts and wakes a single epoll_wait() loop, where one read() drains all pending signals.';
+            secFlags = ['EFD_NONBLOCK', 'EFD_CLOEXEC', 'EPOLL_CLOEXEC'];
+            caveats = 'For multi-consumer semaphore semantics where each reader should decrement by 1 instead of draining the total sum, pass EFD_SEMAPHORE during creation.';
+          } else {
+            // Control Messages (<= 4 KB) on Linux
+            if (trust === 'trusted') {
+              stackTitle = 'io_uring (IORING_OP_MSG_RING + SQPOLL) Ring Messaging';
+              badge = '0× Syscall · Batched Async Ring';
+              apis = ['io_uring_setup(IORING_SETUP_SQPOLL)', 'IORING_OP_MSG_RING', 'IORING_REGISTER_BUFFERS'];
+              dataFlow = 'Sender submits an MSG_RING SQE into its shared submission ring; the kernel SQPOLL thread injects a completion entry directly into the receiver’s CQ ring with zero syscalls and zero KPTI mode switches.';
+              secFlags = ['IORING_SETUP_SINGLE_ISSUER', 'IORING_REGISTER_RESTRICTIONS', 'O_CLOEXEC on ring FD'];
+              caveats = 'Default Docker/Podman seccomp policies often block io_uring syscalls; ensure container seccomp profiles explicitly allowlist io_uring_setup and io_uring_enter.';
+            } else {
+              stackTitle = 'AF_UNIX (SOCK_SEQPACKET) + SO_PEERCRED / Linux Binder';
+              badge = 'Authenticated Boundary RPC';
+              apis = ['socket(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC)', 'getsockopt(SO_PEERCRED)', 'epoll_wait()'];
+              dataFlow = 'SOCK_SEQPACKET preserves strict message boundaries (<= 4 KB atomic writes) over a connection-oriented local socket while the kernel provides tamper-proof peer PID/UID/GID credentials via SO_PEERCRED.';
+              secFlags = ['SOCK_SEQPACKET | SOCK_CLOEXEC', 'SO_PEERCRED', 'MSG_CMSG_CLOEXEC'];
+              caveats = 'If any single control message carries an attachment larger than 4 KB, pass the attachment via a sealed memfd FD using SCM_RIGHTS alongside the control header.';
+            }
+          }
+        }
+
+        advisorOutput.innerHTML = `
+          <div class="flex flex-wrap items-center justify-between gap-3 pb-3.5 border-b border-slate-800">
+            <div>
+              <span class="font-mono text-xs text-sky-400 uppercase tracking-wider block">Recommended Architecture</span>
+              <h4 class="text-lg sm:text-xl font-bold text-white mt-0.5">${stackTitle}</h4>
+            </div>
+            <span class="px-3 py-1 rounded-full font-mono text-xs font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">${badge}</span>
+          </div>
+
+          <div class="space-y-1.5">
+            <span class="font-mono text-xs text-slate-400 block">Primary Kernel Primitives:</span>
+            <div class="flex flex-wrap gap-2">
+              ${apis.map((a) => `<code class="px-2.5 py-1 rounded-lg bg-[#111827] border border-slate-700 text-sky-300 text-xs">${a}</code>`).join('')}
+            </div>
+          </div>
+
+          <p class="text-sm text-slate-300 leading-relaxed">
+            <strong class="text-white">Data Flow &amp; Synchronization:</strong> ${dataFlow}
+          </p>
+
+          <div class="space-y-1.5">
+            <span class="font-mono text-xs text-slate-400 block">Essential Security Flags:</span>
+            <div class="flex flex-wrap gap-2">
+              ${secFlags.map((f) => `<code class="px-2.5 py-1 rounded-lg bg-violet-500/10 border border-violet-500/30 text-violet-300 text-xs">${f}</code>`).join('')}
+            </div>
+          </div>
+
+          <div class="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-xs sm:text-sm text-amber-200 leading-relaxed">
+            <strong>Engineering Caveat:</strong> ${caveats}
+          </div>
+        `;
+      }
+
+      document.querySelectorAll('[data-constraint]').forEach((group) => {
+        const key = group.dataset.constraint;
+        group.querySelectorAll('.advisor-pill').forEach((pill) => {
+          pill.addEventListener('click', () => {
+            advisorState[key] = pill.dataset.val;
+            renderAdvisorPills();
+            updateAdvisorOutput();
+          });
+        });
+      });
+
+      renderAdvisorPills();
+      updateAdvisorOutput();
+    });
+  </script>
+</body>
+</html>
